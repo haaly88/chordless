@@ -10,9 +10,9 @@ name: Public Chordless server
 #   https://haaly88.github.io/chordless/
 
 on:
-  schedule:
-    # every 5 hours (the job itself can run up to ~5.8 hours)
-    - cron: '17 */5 * * *'
+  # Manual only. The scheduled public instance was disabled on purpose: the
+  # runner + quick-tunnel loop churns URLs and can leave the Pages link
+  # pointing at a dead host. Re-enable a schedule only with real hosting.
   workflow_dispatch:
     inputs:
       test_only:

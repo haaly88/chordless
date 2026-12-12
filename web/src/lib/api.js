@@ -1,4 +1,5 @@
 /** Thin API client for the Chordless backend. */
+import { cleanServerUrl } from './quality.js';
 
 /** Backend base URL. Empty = same origin (desktop/web). On Android (and any
  * setup without the server on the same origin) the user points this at a
@@ -7,7 +8,7 @@
 export function apiBase() {
   try {
     const s = JSON.parse(localStorage.getItem('cl:settings') || '{}');
-    return String(s.serverUrl || '').trim().replace(/\/+$/, '');
+    return cleanServerUrl(s.serverUrl);
   } catch {
     return '';
   }
@@ -214,19 +215,22 @@ export async function apiTogetherCreate(name, { signal } = {}) {
 export async function apiTogetherJoin(code, name, { signal } = {}) {
   return json(await fetch(`${apiBase()}/api/together/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, name }), signal }));
 }
-export async function apiTogetherState(code, memberId, { signal } = {}) {
+function memberHeaders(token) {
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+export async function apiTogetherState(code, memberId, token, { signal } = {}) {
   const qs = memberId ? `?memberId=${encodeURIComponent(memberId)}` : '';
-  return json(await fetch(`${apiBase()}/api/together/${encodeURIComponent(code)}/state${qs}`, { signal }));
+  return json(await fetch(`${apiBase()}/api/together/${encodeURIComponent(code)}/state${qs}`, { signal, headers: memberHeaders(token) }));
 }
-export async function apiTogetherPush(code, memberId, state, { signal } = {}) {
-  return json(await fetch(`${apiBase()}/api/together/${encodeURIComponent(code)}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ memberId, state }), signal }));
+export async function apiTogetherPush(code, memberId, state, token, { signal } = {}) {
+  return json(await fetch(`${apiBase()}/api/together/${encodeURIComponent(code)}/state`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...memberHeaders(token) }, body: JSON.stringify({ memberId, state }), signal }));
 }
-export async function apiTogetherChat(code, memberId, text, { signal } = {}) {
-  return json(await fetch(`${apiBase()}/api/together/${encodeURIComponent(code)}/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ memberId, text }), signal }));
+export async function apiTogetherChat(code, memberId, text, token, { signal } = {}) {
+  return json(await fetch(`${apiBase()}/api/together/${encodeURIComponent(code)}/chat`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...memberHeaders(token) }, body: JSON.stringify({ memberId, text }), signal }));
 }
-export async function apiTogetherPresence(code, memberId, track, { signal } = {}) {
-  return json(await fetch(`${apiBase()}/api/together/${encodeURIComponent(code)}/presence`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ memberId, track }), signal }));
+export async function apiTogetherPresence(code, memberId, track, token, { signal } = {}) {
+  return json(await fetch(`${apiBase()}/api/together/${encodeURIComponent(code)}/presence`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...memberHeaders(token) }, body: JSON.stringify({ memberId, track }), signal }));
 }
-export async function apiTogetherLeave(code, memberId, { signal } = {}) {
-  return json(await fetch(`${apiBase()}/api/together/${encodeURIComponent(code)}/leave`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ memberId }), signal }));
+export async function apiTogetherLeave(code, memberId, token, { signal } = {}) {
+  return json(await fetch(`${apiBase()}/api/together/${encodeURIComponent(code)}/leave`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...memberHeaders(token) }, body: JSON.stringify({ memberId }), signal }));
 }

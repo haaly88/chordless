@@ -108,7 +108,7 @@ fun NowPlayingLyrics(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 22.dp)
-            .padding(top = 48.dp, bottom = 120.dp),
+            .padding(top = 24.dp, bottom = 24.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

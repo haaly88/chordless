@@ -39,6 +39,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -187,11 +188,16 @@ fun MarqueeText(
     color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
     modifier: Modifier = Modifier,
 ) {
-    var needsScroll by remember { mutableStateOf(false) }
-    var viewportW by remember { mutableStateOf(0) }
-    var textW by remember { mutableStateOf(0) }
+    // Reset the measurement whenever the text (i.e. the track) changes.
+    var needsScroll by remember(text) { mutableStateOf(false) }
+    var viewportW by remember(text) { mutableStateOf(0) }
+    var textW by remember(text) { mutableStateOf(0) }
     val density = LocalDensity.current
-    Box(modifier = modifier.onSizeChanged { viewportW = it.width }) {
+    Box(
+        modifier = modifier
+            .clipToBounds()
+            .onSizeChanged { viewportW = it.width },
+    ) {
         if (!needsScroll) {
             Text(
                 text,
@@ -252,24 +258,24 @@ fun TrackRow(
                 if (isCurrent) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.60f)
                 else Color.Transparent
             )
-            .padding(horizontal = 16.dp, vertical = 15.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (index >= 0) {
             Text(
                 "%02d".format(index + 1),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.width(28.dp),
+                modifier = Modifier.width(24.dp),
             )
         }
-        Artwork(track.thumbnail, size = 68.dp, radius = 18.dp)
+        Artwork(track.thumbnail, size = 56.dp, radius = 16.dp)
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (chip != null) KindBadge(chip)
                 Text(
-                    track.title,
+                    track.title.ifBlank { "Unknown title" },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,
@@ -279,7 +285,7 @@ fun TrackRow(
                 )
             }
             Text(
-                track.artist.ifBlank { track.kind },
+                track.artist.ifBlank { "Unknown artist" },
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

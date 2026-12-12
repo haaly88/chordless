@@ -18,7 +18,7 @@ export function createTogetherSlice(set, get, deps) {
       const clean = String(name || 'Host').trim().slice(0, 40) || 'Host';
       try {
         const res = await apiTogetherCreate(clean);
-        set({ together: { code: res.code, memberId: res.memberId, name: clean, isHost: true, members: res.room?.members || [], messages: res.room?.messages || [], remoteVersion: res.room?.state?.version || 0, lastSyncAt: Date.now() } });
+        set({ together: { code: res.code, memberId: res.memberId, memberToken: res.memberToken || '', name: clean, isHost: true, members: res.room?.members || [], messages: res.room?.messages || [], remoteVersion: res.room?.state?.version || 0, lastSyncAt: Date.now() } });
         toast('Room created', `Share code ${res.code} — others join with the same code.`);
         get()._togetherPushState();
         return res;
@@ -30,10 +30,10 @@ export function createTogetherSlice(set, get, deps) {
     async joinTogetherRoom(code, name) {
       const cleanName = String(name || 'Guest').trim().slice(0, 40) || 'Guest';
       const cleanCode = String(code || '').trim().toUpperCase();
-      if (!cleanCode) { toast('Missing code', 'Enter the 5-letter room code.'); return null; }
+      if (!cleanCode) { toast('Missing code', 'Enter the 8-letter room code.'); return null; }
       try {
         const res = await apiTogetherJoin(cleanCode, cleanName);
-        set({ together: { code: res.code, memberId: res.memberId, name: cleanName, isHost: false, members: res.room?.members || [], messages: res.room?.messages || [], remoteVersion: res.room?.state?.version || 0, lastSyncAt: Date.now() } });
+        set({ together: { code: res.code, memberId: res.memberId, memberToken: res.memberToken || '', name: cleanName, isHost: false, members: res.room?.members || [], messages: res.room?.messages || [], remoteVersion: res.room?.state?.version || 0, lastSyncAt: Date.now() } });
         toast('Joined room', `Room ${res.code} — following the host.`);
         get()._togetherPollOnce();
         return res;
@@ -45,9 +45,9 @@ export function createTogetherSlice(set, get, deps) {
     async leaveTogetherRoom() {
       const { together } = get();
       if (!together?.code) return;
-      try { await apiTogetherPresence(together.code, together.memberId, null); } catch { /* best-effort */ }
-      try { await apiTogetherLeave(together.code, together.memberId); } catch { /* best-effort */ }
-      set({ together: { code: null, memberId: null, name: '', isHost: false, members: [], messages: [], remoteVersion: 0, lastSyncAt: 0 } });
+      try { await apiTogetherPresence(together.code, together.memberId, null, together.memberToken); } catch { /* best-effort */ }
+      try { await apiTogetherLeave(together.code, together.memberId, together.memberToken); } catch { /* best-effort */ }
+      set({ together: { code: null, memberId: null, memberToken: '', name: '', isHost: false, members: [], messages: [], remoteVersion: 0, lastSyncAt: 0 } });
       toast('Left room', 'Back to solo listening.');
     },
     async sendTogetherChat(text) {
@@ -55,7 +55,7 @@ export function createTogetherSlice(set, get, deps) {
       const { together } = get();
       if (!together?.code || !msg) return;
       try {
-        const room = await apiTogetherChat(together.code, together.memberId, msg);
+        const room = await apiTogetherChat(together.code, together.memberId, msg, together.memberToken);
         if (room?.messages) set((prev) => ({ together: { ...prev.together, messages: room.messages } }));
       } catch { /* poll will retry on next heartbeat */ }
     },
@@ -63,7 +63,7 @@ export function createTogetherSlice(set, get, deps) {
       const { together } = get();
       if (!together?.code) return;
       const track = get().currentTrack();
-      apiTogetherPresence(together.code, together.memberId, track || null)
+      apiTogetherPresence(together.code, together.memberId, track || null, together.memberToken)
         .then((room) => {
           if (room?.members) set((prev) => ({ together: { ...prev.together, members: room.members } }));
         })
@@ -80,7 +80,7 @@ export function createTogetherSlice(set, get, deps) {
         isPlaying: s.isPlaying,
         currentTime: s.currentTime || 0,
       };
-      apiTogetherPush(together.code, together.memberId, state)
+      apiTogetherPush(together.code, together.memberId, state, together.memberToken)
         .then((room) => {
           if (room?.members) set((prev) => ({ together: { ...prev.together, members: room.members, remoteVersion: room.state?.version ?? prev.together.remoteVersion, lastSyncAt: Date.now() } }));
         })
@@ -90,11 +90,11 @@ export function createTogetherSlice(set, get, deps) {
       const { together } = get();
       if (!together?.code) return;
       try {
-        const room = await apiTogetherState(together.code, together.memberId);
+        const room = await apiTogetherState(together.code, together.memberId, together.memberToken);
         const remote = room.state || {};
         const version = remote.version || 0;
         const wasHost = together.isHost;
-        const isHostNow = room.hostId === together.memberId;
+        const isHostNow = room.viewerIsHost === true;
         const members = room.members || [];
         const messages = room.messages || [];
 
@@ -103,7 +103,7 @@ export function createTogetherSlice(set, get, deps) {
         get()._togetherCorrectDrift(remote);
       } catch (e) {
         if (String(e || '').includes('404')) {
-          set({ together: { code: null, memberId: null, name: '', isHost: false, members: [], messages: [], remoteVersion: 0, lastSyncAt: 0 } });
+          set({ together: { code: null, memberId: null, memberToken: '', name: '', isHost: false, members: [], messages: [], remoteVersion: 0, lastSyncAt: 0 } });
           toast('Room closed', 'The host left — back to solo listening.');
         }
       }

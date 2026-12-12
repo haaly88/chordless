@@ -6,12 +6,12 @@
  */
 import { create } from 'zustand';
 import { apiBase, apiSponsorBlock, apiChapters, apiAddonSearch, apiTranslate, apiSearch, addonTrackUrl, apiShareCreate, apiShareGet } from './lib/api.js';
-import { upgradeTracks } from './lib/thumb.js';
+import { upgradeTracks, upgradeThumb } from './lib/thumb.js';
 import { translateToastTitle, translateToastSub } from './lib/i18n.js';
 import { totalDuration, formatTotalDuration } from './lib/format.js';
 import { buildForYouMix } from './lib/ai-mix.js';
 import { read, write, readString, writeString, readMigrated } from './lib/storage.js';
-import { streamSrc, warmSrc, qualityFromConnection, connectionSnapshot, lowerQuality } from './lib/quality.js';
+import { streamSrc, warmSrc, cleanServerUrl, qualityFromConnection, connectionSnapshot, lowerQuality } from './lib/quality.js';
 import { SB_LABELS, DEFAULT_SB_CATEGORIES, sbCategories } from './lib/sb.js';
 import { uid, shuffled, sameTrack, smartShuffle } from './lib/shuffle.js';
 import { embedBridge, isEmbedEngine } from './lib/embed.js';
@@ -251,6 +251,32 @@ const storedSettings = readMigrated('cl:settings', {}) || {};
 
 // Upgrade persisted artwork URLs to high-res (old saves may carry =w120 thumbnails)
 const upgradePersisted = (list) => (Array.isArray(list) ? upgradeTracks(list) : list);
+
+/** Keep only known, bounded fields from an imported track object. */
+function sanitizeImportedTrack(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').slice(0, 256);
+  if (!id) return null;
+  const str = (v, max) => (v == null ? '' : String(v).slice(0, max));
+  const duration = Number(raw.duration);
+  return {
+    id,
+    title: str(raw.title, 300),
+    artist: str(raw.artist, 300),
+    album: str(raw.album, 300),
+    kind: str(raw.kind, 32) || 'track',
+    duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
+    thumbnail: upgradeThumb(str(raw.thumbnail, 1000)),
+    browseId: str(raw.browseId, 256),
+    isAddon: Boolean(raw.isAddon),
+    addonBase: str(raw.addonBase, 500),
+    audioQuality: str(raw.audioQuality, 64),
+  };
+}
+function sanitizeImportedTracks(list) {
+  if (!Array.isArray(list)) return [];
+  return list.map(sanitizeImportedTrack).filter(Boolean);
+}
 // Multi-addon: migrate legacy single addon into a list (primary = first enabled).
 const migratedAddons = (() => {
   const list = Array.isArray(storedSettings?.addons)
@@ -1739,11 +1765,19 @@ export const usePlayer = create((set, get) => ({
 
         const s = get();
         const updates = {};
-        if (Array.isArray(payload.liked)) updates.liked = payload.liked;
-        if (Array.isArray(payload.playlists)) updates.playlists = payload.playlists.map((p) => ({ ...p, tracks: upgradeTracks(p.tracks || []) }));
-        if (Array.isArray(payload.history)) updates.history = upgradePersisted(payload.history);
+        if (Array.isArray(payload.liked)) updates.liked = sanitizeImportedTracks(payload.liked);
+        if (Array.isArray(payload.playlists)) {
+          updates.playlists = payload.playlists
+            .filter((p) => p && typeof p === 'object')
+            .map((p) => ({
+              ...p,
+              name: String(p.name || 'Playlist').slice(0, 120),
+              tracks: sanitizeImportedTracks(p.tracks || []),
+            }));
+        }
+        if (Array.isArray(payload.history)) updates.history = sanitizeImportedTracks(payload.history);
         if (payload.queue && Array.isArray(payload.queue.queue)) {
-          updates.queue = payload.queue.queue.map((t) => ({ ...t, duration: t.duration || 0 }));
+          updates.queue = sanitizeImportedTracks(payload.queue.queue);
           // Clamp: a hand-edited backup with index 999 must not strand the
           // player in an out-of-range state.
           const rawIndex = Number.isInteger(payload.queue.index) ? payload.queue.index : -1;
@@ -1751,7 +1785,37 @@ export const usePlayer = create((set, get) => ({
           updates.restorePosition = payload.queue.position || 0;
           updates.hasRestoredQueue = Boolean(payload.queue.queue.length);
         }
-        if (payload.settings) updates.settings = { ...persistedSettings, ...payload.settings };
+        if (payload.settings && typeof payload.settings === 'object') {
+          // Whitelist known keys and validate the dangerous ones — a shared
+          // backup must not be able to silently redirect the API client.
+          const allowedKeys = new Set(Object.keys(persistedSettings));
+          const clean = {};
+          for (const key of Object.keys(payload.settings)) {
+            if (allowedKeys.has(key)) clean[key] = payload.settings[key];
+          }
+          if ('serverUrl' in clean) clean.serverUrl = cleanServerUrl(clean.serverUrl);
+          if ('engine' in clean && !['auto', 'stream', 'embed'].includes(clean.engine)) delete clean.engine;
+          if ('ytQuality' in clean && !['high', 'medium', 'low'].includes(clean.ytQuality)) delete clean.ytQuality;
+          if ('theme' in clean && !['dark', 'light', 'system'].includes(clean.theme)) delete clean.theme;
+          if ('uiScale' in clean && ![0.6, 0.7, 0.8, 0.9, 1].includes(Number(clean.uiScale))) delete clean.uiScale;
+          if ('accent' in clean) clean.accent = String(clean.accent || '').slice(0, 32);
+          if (Array.isArray(clean.addons)) {
+            clean.addons = clean.addons
+              .filter((a) => a?.url && a?.manifest?.id)
+              .map((a) => ({
+                url: cleanServerUrl(a.url) || String(a.url).slice(0, 500),
+                enabled: Boolean(a.enabled),
+                manifest: {
+                  id: String(a.manifest.id).slice(0, 120),
+                  name: String(a.manifest.name || '').slice(0, 120),
+                  base: cleanServerUrl(a.manifest.base || a.url),
+                  version: String(a.manifest.version || '').slice(0, 64),
+                  resources: Array.isArray(a.manifest.resources) ? a.manifest.resources.map((r) => String(r).slice(0, 64)) : [],
+                },
+              }));
+          }
+          updates.settings = { ...persistedSettings, ...clean };
+        }
         if (Array.isArray(payload.searchHistory)) updates.searchHistory = payload.searchHistory.slice(0, 20);
         if (Array.isArray(payload.savedSearches)) updates.savedSearches = payload.savedSearches.filter((s) => s?.query && s?.id).slice(0, 30);
 
@@ -1921,7 +1985,7 @@ export const usePlayer = create((set, get) => ({
     if (!track?.id) return false;
     if (get().offlineIds.includes(track.id)) return true;
     if (get().downloadingIds.includes(track.id)) return false;
-    set({ downloadingIds: [...get().downloadingIds, track.id], downloadProgress: { id: track.id, pct: 0 } });
+    set({ downloadingIds: [...get().downloadingIds, track.id], downloadProgress: { id: track.id, pct: 0 }, _downloadStep: 0 });
     try {
       const { url, orphan } = get()._resolveTrackUrl(track);
       if (orphan || !url) throw new Error('No playable source for this track.');
@@ -2038,6 +2102,9 @@ export const usePlayer = create((set, get) => ({
       settings.addons = addons;
       settings.addon = addons.find((a) => a.enabled) || addons[0] || { url: '', enabled: false, manifest: null };
     }
+    // Changing the engine is the user's chance to retry the stream path —
+    // clear the sticky embed fallback so "auto" tries streaming again.
+    if (patch.engine) set({ streamFellBack: false });
     set({ settings });
     write('cl:settings', settings);
     if (patch.theme) document.documentElement.dataset.theme = settings.theme;

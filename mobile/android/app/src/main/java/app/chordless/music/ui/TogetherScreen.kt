@@ -60,7 +60,7 @@ fun TogetherScreen() {
             contentPadding = PaddingValues(
                 start = Chordless.gutter,
                 end = Chordless.gutter,
-                bottom = 210.dp,
+                bottom = 28.dp,
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {

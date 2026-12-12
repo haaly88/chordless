@@ -1,4 +1,5 @@
 import express from 'express';
+import { timingSafeEqual } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +13,7 @@ import { getChapters } from './chapters.js';
 import { createShare, getShare } from './share.js';
 import { coverImage } from './cover.js';
 import { createRoom, joinRoom, getRoom, pushState, pushPresence, pushChat, leaveRoom } from './together.js';
+import { safeFetch } from './httpSafe.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -23,21 +25,30 @@ const isProd = process.env.NODE_ENV === 'production';
 const app = express();
 app.disable('x-powered-by');
 app.set('etag', false); // dynamic API — never 304 against a stale browser cache
-// Behind a reverse proxy (Fly, Render, Cloudflare) the client IP is in
-// X-Forwarded-For — without this the rate limiter would count everyone as
-// the proxy.
-app.set('trust proxy', true);
+// Only trust X-Forwarded-For when this process is actually behind a known
+// reverse proxy (Fly/Render/Cloudflare). Trusting it unconditionally lets a
+// direct client spoof its IP and evade the rate limiter.
+app.set('trust proxy', String(process.env.TRUST_PROXY || '') === '1');
 app.use(express.json({ limit: '100kb' }));
 
 // Optional HTTP basic auth — set CHORDLESS_USER / CHORDLESS_PASS to keep a
-// public deployment private.
+// public deployment private. In LAN mode (CHORDLESS_LAN=1, set by the desktop
+// shell) loopback requests are allowed without credentials so the desktop UI
+// itself can load; every non-loopback client still needs the password.
 const AUTH_USER = String(process.env.CHORDLESS_USER || '');
 const AUTH_PASS = String(process.env.CHORDLESS_PASS || '');
+const LAN_MODE = String(process.env.CHORDLESS_LAN || '') === '1';
+function isLoopback(ip) {
+  const value = String(ip || '').replace(/^::ffff:/i, '');
+  return value === '::1' || value.startsWith('127.');
+}
 if (AUTH_USER && AUTH_PASS) {
+  const expected = Buffer.from(`Basic ${Buffer.from(`${AUTH_USER}:${AUTH_PASS}`).toString('base64')}`);
   app.use((req, res, next) => {
-    const header = String(req.headers.authorization || '');
-    const expected = `Basic ${Buffer.from(`${AUTH_USER}:${AUTH_PASS}`).toString('base64')}`;
-    if (header === expected) return next();
+    if (req.method === 'GET' && req.path === '/api/health') return next();
+    if (LAN_MODE && isLoopback(req.ip)) return next();
+    const given = Buffer.from(String(req.headers.authorization || ''));
+    if (given.length === expected.length && timingSafeEqual(given, expected)) return next();
     res.setHeader('WWW-Authenticate', 'Basic realm="Chordless", charset="UTF-8"');
     res.status(401).send('Authentication required');
   });
@@ -50,18 +61,20 @@ app.use('/api', (_req, res, next) => {
 });
 
 // Lightweight rate limiter for expensive endpoints (yt-dlp spawns).
-const rateWindows = new Map(); // ip -> { count, resetAt }
-setInterval(() => {
-  const now = Date.now();
-  for (const [ip, w] of rateWindows) if (now > w.resetAt) rateWindows.delete(ip);
-}, 60 * 1000).unref?.();
+// Each limiter owns its window map — sharing one map made unrelated
+// endpoints consume each other's allowance.
 function rateLimit(max) {
+  const windows = new Map(); // ip -> { count, resetAt }
+  setInterval(() => {
+    const now = Date.now();
+    for (const [ip, w] of windows) if (now > w.resetAt) windows.delete(ip);
+  }, 60 * 1000).unref?.();
   return (req, res, next) => {
     const ip = req.ip || 'local';
     const now = Date.now();
-    const w = rateWindows.get(ip);
+    const w = windows.get(ip);
     if (!w || now > w.resetAt) {
-      rateWindows.set(ip, { count: 1, resetAt: now + 60_000 });
+      windows.set(ip, { count: 1, resetAt: now + 60_000 });
       return next();
     }
     w.count += 1;
@@ -76,8 +89,15 @@ app.use(['/api/import', '/api/chapters'], rateLimit(10));
 app.use('/api/share', rateLimit(30));
 // Expensive spawns / abuse-prone endpoints:
 app.use(['/api/stream', '/api/addon/track'], rateLimit(30));
+app.use('/api/addon/test', rateLimit(10));
+app.use('/api/addon/search', rateLimit(30));
+app.use('/api/translate', rateLimit(20));
+app.use('/api/lyrics', rateLimit(120));
+app.use('/api/cover', rateLimit(180));
+app.use('/api/duration', rateLimit(180));
 app.use(['/api/together/create', '/api/together/join'], rateLimit(10));
-app.use('/api/health', rateLimit(30));
+app.use('/api/together', rateLimit(240));
+app.use('/api/health', rateLimit(60));
 
 // ---------- API ----------
 
@@ -94,7 +114,7 @@ app.get('/api/search', async (req, res) => {
   const locale = normalizeLocale(req.query.gl, req.query.hl);
   try {
     const results = await searchMusic(q, limit, locale);
-    await enrichDurations(results, locale);
+    await enrichDurations(results, locale, limit);
     res.json({ results });
   } catch (e) {
     console.error('[search]', e.message);
@@ -214,6 +234,9 @@ app.post('/api/translate', async (req, res) => {
   if (!text || typeof text !== 'string') {
     return res.status(400).json({ error: 'Missing text' });
   }
+  if (text.length > 20_000) {
+    return res.status(413).json({ error: 'Text too long to translate in one request (max 20000 characters).' });
+  }
   try {
     const result = await translateLyrics(text, target);
     res.json(result);
@@ -269,6 +292,11 @@ app.post('/api/import', async (req, res) => {
 });
 
 // ---------- Listen Together ----------
+function memberToken(req) {
+  const auth = String(req.headers.authorization || '');
+  if (/^Bearer\s+/i.test(auth)) return auth.replace(/^Bearer\s+/i, '').trim();
+  return String(req.body?.token || req.headers['x-member-token'] || '');
+}
 app.post('/api/together/create', (req, res) => {
   const name = String(req.body?.name || 'Host').trim().slice(0, 40) || 'Host';
   res.json(createRoom(name));
@@ -283,27 +311,27 @@ app.post('/api/together/join', (req, res) => {
   res.json(result);
 });
 app.get('/api/together/:code/state', (req, res) => {
-  const room = getRoom(req.params.code, req.query.memberId);
+  const room = getRoom(req.params.code, req.query.memberId, memberToken(req));
   if (!room) return res.status(404).json({ error: 'Room not found' });
   res.json(room);
 });
 app.post('/api/together/:code/state', (req, res) => {
-  const room = pushState(req.params.code, req.body?.memberId, req.body?.state || {});
+  const room = pushState(req.params.code, req.body?.memberId, memberToken(req), req.body?.state || {});
   if (!room) return res.status(404).json({ error: 'Room not found' });
   res.json(room);
 });
 app.post('/api/together/:code/chat', (req, res) => {
-  const room = pushChat(req.params.code, req.body?.memberId, req.body?.text || '');
+  const room = pushChat(req.params.code, req.body?.memberId, memberToken(req), req.body?.text || '');
   if (!room) return res.status(404).json({ error: 'Room not found' });
   res.json(room);
 });
 app.post('/api/together/:code/presence', (req, res) => {
-  const room = pushPresence(req.params.code, req.body?.memberId, req.body?.track || null);
+  const room = pushPresence(req.params.code, req.body?.memberId, memberToken(req), req.body?.track || null);
   if (!room) return res.status(404).json({ error: 'Room not found' });
   res.json(room);
 });
 app.post('/api/together/:code/leave', (req, res) => {
-  const result = leaveRoom(req.params.code, req.body?.memberId);
+  const result = leaveRoom(req.params.code, req.body?.memberId, memberToken(req));
   res.json(result);
 });
 
@@ -360,7 +388,7 @@ app.get('/api/addon/track', async (req, res) => {
   const controller = new AbortController();
   const connectTimeout = setTimeout(() => controller.abort(), 30000);
   try {
-    upstream = await fetch(info.url, { headers, redirect: 'follow', signal: controller.signal });
+    upstream = await safeFetch(info.url, { headers, signal: controller.signal });
     clearTimeout(connectTimeout);
   } catch (e) {
     clearTimeout(connectTimeout);

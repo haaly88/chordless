@@ -1,14 +1,14 @@
 /**
- * Resolves direct audio stream URLs for a YouTube video id via yt-dlp
- * (handles the signature cipher + n-parameter challenge with the system
- * Node runtime), then proxies the bytes to the browser — including HTTP
- * Range support, which enables seeking and the Web Audio visualizer.
+ * Resolves direct media URLs for a YouTube video id via yt-dlp, then proxies
+ * the bytes to the browser — including HTTP Range support, which enables
+ * seeking and the Web Audio visualizer.
  *
- * YouTube throttles/403s aggressively per-IP and rolls out proof-of-origin
- * requirements, so resolution tries several embedded clients in order
- * (tv_embedded → web_safari → ios → default) and verifies the URL with a
- * 1-byte request before using it. Failures are cached for 45s to avoid
- * hammering YouTube when a video is genuinely unavailable.
+ * YouTube requires proof-of-origin tokens for audio-only renditions, so the
+ * resolver requests the smallest muxed (video+audio) rendition from the
+ * clients that still serve it. Clients are tried in pairs; the candidates
+ * themselves are not pre-verified (the playback fetch is the verification),
+ * but the explicit warm-up probe may verify one URL to warm the CDN edge.
+ * Failures are cached briefly to avoid hammering YouTube.
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { Readable } from 'node:stream';
@@ -83,11 +83,20 @@ const FORMAT_BY_QUALITY = {
 };
 
 function formatForQuality(quality, playerClient) {
+  const q = String(quality || 'high').toLowerCase();
   if (MUXED_ONLY_CLIENTS.has(playerClient)) {
-    // Smallest muxed rendition that still carries the audio (itag 18 style).
-    return 'worst[ext=mp4][acodec!=none]/b[ext=mp4][acodec!=none]/b';
+    // Muxed rendition as the audio carrier. The quality setting caps the
+    // video height (the audio track rides along either way):
+    //   low    → smallest rendition available
+    //   medium → up to 480p
+    //   high   → up to 720p
+    if (q === 'low') return 'worst[ext=mp4][acodec!=none]/b[ext=mp4][acodec!=none]/b';
+    if (q === 'medium') {
+      return 'best[height<=480][ext=mp4][acodec!=none]/worst[ext=mp4][acodec!=none]/b[ext=mp4][acodec!=none]/b';
+    }
+    return 'best[height<=720][ext=mp4][acodec!=none]/best[ext=mp4][acodec!=none]/b';
   }
-  return FORMAT_BY_QUALITY[String(quality || 'high').toLowerCase()] || FORMAT_BY_QUALITY.high;
+  return FORMAT_BY_QUALITY[q] || FORMAT_BY_QUALITY.high;
 }
 
 /**
@@ -160,7 +169,7 @@ function runYtDlpOnce(id, playerClient, quality) {
 }
 
 function runYtDlp(id, playerClient, quality) {
-  // Global pool: at most 4 concurrent yt-dlp processes machine-wide.
+  // Global pool in pool.js bounds concurrent yt-dlp processes machine-wide.
   return withYtDlpSlot(() => runYtDlpOnce(id, playerClient, quality));
 }
 
@@ -202,16 +211,13 @@ async function verifyCandidate(candidate) {
 }
 
 /**
- * Resolve the playable candidates for a video id.
+ * Resolve one playable candidate.
  *
  * Resolution itself never touches googlevideo: verifying a candidate with a
  * separate request doubles the traffic per play and YouTube starts answering
  * with 403 (rate limiting) — which showed up as multi-second stalls. The
  * real fetch is the verification; a refused candidate just moves on to the
  * next one.
- */
-/**
- * Resolve one playable candidate.
  *
  * The clients are raced in small groups (two at a time): the first that
  * resolves wins, while the yt-dlp process pool stays free for the request

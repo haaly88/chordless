@@ -6,7 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -118,332 +122,376 @@ fun NowPlayingScreen(
     }
 
     val syncedLines = remember(syncedRaw) { LyricsRepo.parseLrc(syncedRaw) }
-
     val palette = rememberArtworkColors(t?.thumbnail ?: "")
-
     val activeIdx = remember(syncedLines, position) {
         syncedLines.indexOfLast { it.first <= position }.coerceAtLeast(0)
     }
     val activeLine = syncedLines.getOrNull(activeIdx)?.second.orEmpty()
+    val dur = PlayerManager.durationMs()
 
-    // --- Full-bleed artwork backdrop with palette wash ---
-    // Kept in its own composable so the position ticks do not re-render the
-    // (expensive) blurred artwork on every update.
-    NowPlayingBackdrop(
-        track = t,
-        palette = palette,
-        modifier = Modifier.fillMaxSize(),
-    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        // --- Full-bleed artwork backdrop (own composable: position ticks must
+        // not re-render the expensive blurred artwork/cover every update) ---
+        NowPlayingBackdrop(
+            track = t,
+            palette = palette,
+            modifier = Modifier.fillMaxSize(),
+        )
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 26.dp)
-            .verticalScroll(rememberScrollState()),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(20.dp))
-
-        NowPlayingHeader(track = t, palette = palette)
-
-        if (vibes.isNotEmpty()) {
-            Spacer(Modifier.height(12.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Header zone takes all spare height; the transport controls below
+            // always stay visible (they no longer scroll away).
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
             ) {
-                vibes.forEach { vibe ->
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            vibe.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
+                val byWidth = maxWidth * 0.76f
+                val byHeight = maxHeight * 0.52f
+                val wanted = when {
+                    byWidth < byHeight && byWidth < 280.dp -> byWidth
+                    byHeight < 280.dp -> byHeight
+                    else -> 280.dp
                 }
-            }
-        }
+                val cover = if (wanted < 110.dp) 110.dp else wanted
 
-        Spacer(Modifier.height(18.dp))
-
-        if (t == null) {
-            Text(
-                "Nothing playing",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        } else {
-            // --- Now playing lyric line ---
-            if (activeLine.isNotBlank()) {
-                Box(
+                Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.95f),
-                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.72f),
-                                )
-                            )
-                        )
-                        .border(
-                            1.dp,
-                            Color.White.copy(alpha = 0.10f),
-                            RoundedCornerShape(22.dp),
-                        )
-                        .clickable { showLyrics = true }
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(
-                            Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
-                        )
+                    Spacer(Modifier.height(10.dp))
+
+                    NowPlayingHeader(track = t, palette = palette, coverSize = cover)
+
+                    if (vibes.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(horizontal = 2.dp),
+                        ) {
+                            items(vibes) { vibe ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        vibe.label,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(16.dp))
+
+                    if (t == null) {
                         Text(
-                            activeLine,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                lineHeight = 22.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            "Nothing playing",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    } else {
+                        // --- Active lyric line: large, high-contrast card ---
+                        if (activeLine.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(22.dp))
+                                    .background(
+                                        Brush.verticalGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.96f),
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.74f),
+                                            )
+                                        )
+                                    )
+                                    .border(
+                                        1.dp,
+                                        Color.White.copy(alpha = 0.10f),
+                                        RoundedCornerShape(22.dp),
+                                    )
+                                    .clickable { showLyrics = true }
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.primary)
+                                    )
+                                    Text(
+                                        activeLine,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            lineHeight = 22.sp,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                        }
+
+                        // One status line only (error wins, then loading, then stats).
+                        val statusText = when {
+                            error != null -> error!!
+                            loading -> "Loading…"
+                            else -> PlayerManager.statsLine()
+                        }
+                        Text(
+                            statusText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (error != null) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
             }
 
-            if (error != null) {
-                Text(
-                    error!!,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            } else if (loading) {
-                Text(
-                    "Loading…",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
-
-            Text(
-                PlayerManager.statsLine(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Spacer(Modifier.height(16.dp))
-
-            // --- Progress ---
-            val dur = PlayerManager.durationMs()
-            Slider(
-                value = position.toFloat().coerceIn(0f, dur.coerceAtLeast(1).toFloat()),
-                onValueChange = { PlayerManager.seekTo(it.toLong()) },
-                valueRange = 0f..dur.coerceAtLeast(1).toFloat(),
-                colors = SliderDefaults.colors(
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    fmtMs(position),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    fmtMs(dur),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // --- Transport controls ---
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = { PlayerManager.setShuffle(!shuffle) }) {
-                    Icon(
-                        Icons.Filled.Shuffle,
-                        contentDescription = "Shuffle",
-                        tint = if (shuffle) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = { PlayerManager.prev() }) {
-                    Icon(
-                        Icons.Filled.SkipPrevious,
-                        contentDescription = "Previous",
-                        modifier = Modifier.size(44.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Button(
-                    onClick = { PlayerManager.toggle() },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-                    shape = CircleShape,
-                    modifier = Modifier.size(78.dp),
-                ) {
-                    Icon(
-                        if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(38.dp),
-                    )
-                }
-                IconButton(onClick = { PlayerManager.next() }) {
-                    Icon(
-                        Icons.Filled.SkipNext,
-                        contentDescription = "Next",
-                        modifier = Modifier.size(44.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                IconButton(onClick = { PlayerManager.setRepeat((repeat + 1) % 3) }) {
-                    Icon(
-                        if (repeat == 2) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                        contentDescription = "Repeat",
-                        tint = if (repeat != 0) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            // --- Secondary actions ---
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = {
-                    scope.launch {
-                        val nowFav = t.id !in favIds
-                        LocalStore.setFavorite(ctx, t, nowFav)
-                        favIds = LocalStore.favorites(ctx).map { it.id }.toSet()
-                    }
-                }) {
-                    Icon(
-                        if (t.id in favIds) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        contentDescription = "Like",
-                        tint = if (t.id in favIds) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = onOpenQueue) {
-                    Icon(
-                        Icons.Filled.QueueMusic,
-                        contentDescription = "Queue",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = {
-                    val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
-                    val next = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
-                    PlayerManager.setSpeed(next)
-                }) {
-                    Text(
-                        formatSpeed(speed),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = { showLyrics = !showLyrics }) {
-                    Icon(
-                        Icons.Filled.Translate,
-                        contentDescription = "Lyrics",
-                        tint = if (showLyrics) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(onClick = { onShareCard(t, position, dur) }) {
-                    Icon(
-                        Icons.Filled.Share,
-                        contentDescription = "Share card",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (sleepRemaining != null || PlayerManager.sleepEndsAt.value != null) {
-                    TextButton(onClick = { PlayerManager.setSleep(null) }) {
-                        Text("Sleep ${PlayerManager.sleepChip() ?: ""}")
-                    }
-                }
-            }
-
-            // --- Volume ---
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    Icons.Filled.VolumeUp,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
-                )
+            if (t != null) {
+                // --- Progress ---
                 Slider(
-                    value = volume,
-                    onValueChange = { volume = it; PlayerManager.setVolume(it) },
+                    value = position.toFloat().coerceIn(0f, dur.coerceAtLeast(1).toFloat()),
+                    onValueChange = { PlayerManager.seekTo(it.toLong()) },
+                    valueRange = 0f..dur.coerceAtLeast(1).toFloat(),
                     colors = SliderDefaults.colors(
                         activeTrackColor = MaterialTheme.colorScheme.primary,
                         thumbColor = MaterialTheme.colorScheme.primary,
+                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceVariant,
                     ),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        fmtMs(position),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        fmtMs(dur),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
 
-            // --- Lyrics overlay (full screen, drawn above everything) ---
+                Spacer(Modifier.height(10.dp))
+
+                // --- Transport controls ---
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { PlayerManager.setShuffle(!shuffle) }) {
+                        Icon(
+                            Icons.Filled.Shuffle,
+                            contentDescription = "Shuffle",
+                            tint = if (shuffle) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = { PlayerManager.prev() }) {
+                        Icon(
+                            Icons.Filled.SkipPrevious,
+                            contentDescription = "Previous",
+                            modifier = Modifier.size(44.dp),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Button(
+                        onClick = { PlayerManager.toggle() },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = CircleShape,
+                        modifier = Modifier.size(78.dp),
+                    ) {
+                        Icon(
+                            if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(38.dp),
+                        )
+                    }
+                    IconButton(onClick = { PlayerManager.next() }) {
+                        Icon(
+                            Icons.Filled.SkipNext,
+                            contentDescription = "Next",
+                            modifier = Modifier.size(44.dp),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    IconButton(onClick = { PlayerManager.setRepeat((repeat + 1) % 3) }) {
+                        Icon(
+                            if (repeat == 2) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                            contentDescription = "Repeat",
+                            tint = if (repeat != 0) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                // --- Secondary actions (evenly distributed, never overflowing) ---
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = {
+                            scope.launch {
+                                val nowFav = t.id !in favIds
+                                LocalStore.setFavorite(ctx, t, nowFav)
+                                favIds = LocalStore.favorites(ctx).map { it.id }.toSet()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            if (t.id in favIds) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            contentDescription = "Like",
+                            tint = if (t.id in favIds) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(onClick = onOpenQueue, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            Icons.Filled.QueueMusic,
+                            contentDescription = "Queue",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+                            val next = speeds[(speeds.indexOf(speed) + 1) % speeds.size]
+                            PlayerManager.setSpeed(next)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            formatSpeed(speed),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = { showLyrics = !showLyrics },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            Icons.Filled.Translate,
+                            contentDescription = "Lyrics",
+                            tint = if (showLyrics) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    IconButton(
+                        onClick = { onShareCard(t, position, dur) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            Icons.Filled.Share,
+                            contentDescription = "Share card",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                if (sleepRemaining != null || PlayerManager.sleepEndsAt.value != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = { PlayerManager.setSleep(null) }) {
+                            Text("Sleep ${PlayerManager.sleepChip() ?: ""} · tap to cancel")
+                        }
+                    }
+                }
+
+                // --- Volume ---
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.VolumeUp,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Slider(
+                        value = volume,
+                        onValueChange = { volume = it; PlayerManager.setVolume(it) },
+                        colors = SliderDefaults.colors(
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
 
-        Spacer(Modifier.height(150.dp))
-    }
-
-    if (showLyrics && t != null) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.97f)),
-        ) {
-            NowPlayingLyrics(
-                track = t,
-                showLyrics = true,
-                karaoke = karaoke,
-                translating = translating,
-                langTarget = langTarget,
-                onSeek = { PlayerManager.seekTo(it) },
-                onCloseLyrics = { showLyrics = false },
-                onToggleKaraoke = { karaoke = it },
-                onTranslate = { translating = !translating },
-            )
+        // --- Lyrics overlay: covers the content area and consumes touches so
+        // the player controls underneath cannot be triggered through it ---
+        if (showLyrics && t != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background.copy(alpha = 0.97f))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                    ) { },
+            ) {
+                NowPlayingLyrics(
+                    track = t,
+                    showLyrics = true,
+                    karaoke = karaoke,
+                    translating = translating,
+                    langTarget = langTarget,
+                    onSeek = { PlayerManager.seekTo(it) },
+                    onCloseLyrics = { showLyrics = false },
+                    onToggleKaraoke = { karaoke = it },
+                    onTranslate = { translating = !translating },
+                )
+            }
         }
     }
 }
 
 private fun formatSpeed(v: Float): String =
     if (v == v.toInt().toFloat()) "${v.toInt()}x" else "${v}x"
+
+private fun fmtMs(ms: Long): String {
+    val s = (ms / 1000).toInt().coerceAtLeast(0)
+    return "%d:%02d".format(s / 60, s % 60)
+}
+
 /**
  * Immersive backdrop for the Now Playing screen: a bundled gradient artwork
  * plus the track cover, washed with the palette colour.

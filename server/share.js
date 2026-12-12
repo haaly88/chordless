@@ -21,9 +21,31 @@ function prune() {
 
 setInterval(prune, 60 * 60 * 1000).unref?.();
 
+function sanitizeTrack(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').slice(0, 256);
+  if (!id) return null;
+  const str = (v, max) => (v == null ? '' : String(v).slice(0, max));
+  const duration = Number(raw.duration);
+  return {
+    id,
+    title: str(raw.title, 300),
+    artist: str(raw.artist, 300),
+    album: str(raw.album, 300),
+    kind: str(raw.kind, 32) || 'track',
+    duration: Number.isFinite(duration) && duration > 0 ? duration : 0,
+    thumbnail: str(raw.thumbnail, 1000),
+    browseId: str(raw.browseId, 256) || undefined,
+    isAddon: Boolean(raw.isAddon),
+    addonBase: str(raw.addonBase, 500),
+    audioQuality: str(raw.audioQuality, 64),
+  };
+}
+
 export function createShare(playlist) {
   const name = String(playlist?.name || 'Shared playlist').slice(0, 120);
-  const tracks = Array.isArray(playlist?.tracks) ? playlist.tracks.slice(0, 200) : [];
+  const rawTracks = Array.isArray(playlist?.tracks) ? playlist.tracks.slice(0, 200) : [];
+  const tracks = rawTracks.map(sanitizeTrack).filter(Boolean);
   if (!tracks.length) return null;
   let id = genId();
   while (shares.has(id)) id = genId();

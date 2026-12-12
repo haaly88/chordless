@@ -43,6 +43,7 @@ fun NowPlayingHeader(
     track: Track?,
     palette: ArtworkPalette.Colors? = null,
     modifier: Modifier = Modifier,
+    coverSize: androidx.compose.ui.unit.Dp? = null,
 ) {
     if (track == null) {
         Column(
@@ -63,7 +64,8 @@ fun NowPlayingHeader(
 
     // Cover art scales with the screen so the controls always fit.
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val cover = minOf(maxWidth * 0.78f, 268.dp)
+        val fitted = coverSize ?: minOf(maxWidth * 0.78f, 268.dp)
+        val cover = if (fitted < 96.dp) 96.dp else fitted
         val glowSize = cover * 1.22f
 
         Column(

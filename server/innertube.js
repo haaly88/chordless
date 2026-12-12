@@ -54,31 +54,42 @@ const runsText = (runs) => (runs || []).map((r) => r.text || '').join('');
  * The search/home responses do not include runtimes, so we ask the player
  * endpoint for them (cheap, cached for 6 hours).
  */
+const durationInflight = new Map();
+
 export async function fetchDuration(videoId, locale) {
   if (!videoId) return 0;
   const cached = durationCache.get(videoId);
   if (cached) return cached;
-  try {
-    const doc = await itPost('player', { videoId }, locale);
-    const seconds = Number(doc?.videoDetails?.lengthSeconds || 0);
-    if (seconds > 0) durationCache.set(videoId, seconds);
-    return seconds;
-  } catch {
-    return 0;
-  }
+  if (durationInflight.has(videoId)) return durationInflight.get(videoId);
+  const job = (async () => {
+    try {
+      const doc = await itPost('player', { videoId }, locale);
+      const seconds = Number(doc?.videoDetails?.lengthSeconds || 0);
+      if (seconds > 0) durationCache.set(videoId, seconds);
+      return seconds;
+    } catch {
+      return 0;
+    } finally {
+      durationInflight.delete(videoId);
+    }
+  })();
+  durationInflight.set(videoId, job);
+  return job;
 }
 
-/** Fill missing runtimes on a list of tracks (bounded, runs in parallel). */
+/** Fill missing runtimes on a list of tracks (bounded concurrency). */
 export async function enrichDurations(tracks, locale, limit = 16) {
   if (!Array.isArray(tracks)) return tracks;
   const missing = tracks.filter((t) => t && !t.duration).slice(0, limit);
-  if (!missing.length) return tracks;
-  await Promise.all(
-    missing.map(async (t) => {
-      const seconds = await fetchDuration(t.id, locale);
-      if (seconds > 0) t.duration = seconds;
-    }),
-  );
+  const CHUNK = 8;
+  for (let i = 0; i < missing.length; i += CHUNK) {
+    await Promise.all(
+      missing.slice(i, i + CHUNK).map(async (t) => {
+        const seconds = await fetchDuration(t.id, locale);
+        if (seconds > 0) t.duration = seconds;
+      }),
+    );
+  }
   return tracks;
 }
 

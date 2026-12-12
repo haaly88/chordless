@@ -4,6 +4,7 @@
  * Primary lookup by exact artist/track/duration; falls back to search.
  * Results cached in memory.
  */
+import { createHash } from 'node:crypto';
 import { createCache } from './cache.js';
 
 const cache = createCache({ max: 500, ttlMs: 6 * 60 * 60 * 1000 });
@@ -247,11 +248,17 @@ export async function getLyrics({ artist, track, duration, album }) {
   return payload;
 }
 
+/** Cache key for a translation — full-text hash (a prefix key collided). */
+export function translateCacheKey(text, target) {
+  const lang = SUPPORTED_TARGETS.has(String(target || '').toLowerCase()) ? String(target).toLowerCase() : 'id';
+  return `tr:${lang}:${createHash('sha256').update(String(text || '')).digest('hex')}`;
+}
+
 /** Translate lyrics text. Google (auto-detect) first, MyMemory line-by-line fallback. */
 export async function translateLyrics(text, target = 'id') {
   if (!text || !text.trim()) return { translated: '', error: 'No text to translate' };
   const lang = SUPPORTED_TARGETS.has(String(target).toLowerCase()) ? String(target).toLowerCase() : 'id';
-  const key = `tr:${lang}:${Buffer.from(text).toString('base64').slice(0, 64)}`;
+  const key = translateCacheKey(text, lang);
   const cached = translateCache.get(key);
   if (cached !== undefined) return cached;
 
@@ -273,10 +280,9 @@ export async function translateLyrics(text, target = 'id') {
   }
   if (!result || !result.trim()) {
     // Last resort: return original (UI shows it as-is) but flag the failure.
+    // Failures are not cached — the next attempt may succeed.
     result = text;
-    const payload = { translated: result, target: lang, error: lastError?.message || 'Translation unavailable' };
-    translateCache.set(key, { translated: result, target: lang });
-    return payload;
+    return { translated: result, target: lang, error: lastError?.message || 'Translation unavailable' };
   }
 
   const payload = { translated: result, target: lang };

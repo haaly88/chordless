@@ -53,7 +53,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.composable
@@ -133,12 +135,23 @@ fun ChordlessApp() {
 
     val hazeBarTint = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)
     val hazeState = remember { HazeState() }
+    val density = LocalDensity.current
+
+    // Measured height of the floating mini-player + navigation pill. The
+    // NavHost is inset by exactly this much (plus the status bar), so no
+    // screen can be covered by the bottom bars — screens no longer need
+    // magic 210.dp bottom paddings.
+    var bottomBarHeight by remember { mutableStateOf(96.dp) }
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
     Box(modifier = Modifier.fillMaxSize()) {
         NavHost(
             navController = nav,
             startDestination = ROUTE_HOME,
-            modifier = Modifier.hazeSource(hazeState),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = statusTop, bottom = bottomBarHeight)
+                .hazeSource(hazeState),
         ) {
             composable(ROUTE_HOME) {
                 HomeScreen(
@@ -214,7 +227,13 @@ fun ChordlessApp() {
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .windowInsetsPadding(WindowInsets.systemBars),
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.systemBars)
+                .onSizeChanged { size ->
+                    if (size.height > 0) {
+                        bottomBarHeight = with(density) { size.height.toDp() }
+                    }
+                },
         ) {
             if (current != null && currentRoute != ROUTE_NOW_PLAYING) {
                 NowPlayingMiniPlayer(
@@ -252,7 +271,9 @@ fun ChordlessApp() {
 
         SnackbarHost(
             hostState = snackbar,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 150.dp),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = bottomBarHeight + 12.dp),
         )
     }
 

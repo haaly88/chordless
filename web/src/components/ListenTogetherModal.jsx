@@ -88,13 +88,13 @@ export default function ListenTogetherModal() {
               <input
                 className="field"
                 value={code}
-                onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5))}
+                onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8))}
                 placeholder="ABCDE"
                 aria-label={t(lang, 'together.roomCode')}
-                maxLength={5}
+                maxLength={8}
                 style={{ flex: 1, textTransform: 'uppercase', letterSpacing: '.2em', textAlign: 'center', fontWeight: 800 }}
               />
-              <button className="btn" onClick={onJoin} disabled={!name.trim() || code.trim().length < 5 || busy}>
+              <button className="btn" onClick={onJoin} disabled={!name.trim() || code.trim().length < 8 || busy}>
                 {t(lang, 'together.join')}
               </button>
             </div>

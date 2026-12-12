@@ -105,6 +105,14 @@ object PlayerManager {
     private var bufferingSince: Long = 0L
 
     /**
+     * Monotonic generation for play requests. Every play/playLocal increments
+     * it; async resolution, retry and stall-refresh work captured under an
+     * older generation must not touch the player (they would resurrect the
+     * previous track after the user already moved on).
+     */
+    private var playGeneration: Int = 0
+
+    /**
      * Crossfade via volume ramp: fades out during the last N ms of a track and
      * fades in during the first N ms of the next one. Media3 has no native
      * crossfade API, so this is the closest equivalent.
@@ -283,14 +291,7 @@ object PlayerManager {
     /** Resolve stream URL (NewPipe) and start playback for [track]. */
     fun play(track: Track, queue: List<Track> = emptyList()) {
         if (!::player.isInitialized) return
-
-        // A track that was downloaded for offline listening plays from the
-        // local file — no network, no stream resolution.
-        val local = ctx?.let { app.chordless.music.download.Downloader.localFileFor(it, track.id) }
-        if (local != null && local.exists() && local.length() > 0) {
-            playLocal(local, track)
-            return
-        }
+        val generation = ++playGeneration
 
         if (queue.isNotEmpty()) {
             val found = queue.indexOfFirst { it.id == track.id }
@@ -310,10 +311,21 @@ object PlayerManager {
         _loading.value = true
         _error.value = null
         segments = emptyList()
+
+        // A track that was downloaded for offline listening plays from the
+        // local file — no network, no stream resolution. The queue/index set
+        // above is kept, so next/prev stay consistent.
+        val local = ctx?.let { app.chordless.music.download.Downloader.localFileFor(it, track.id) }
+        if (local != null && local.exists() && local.length() > 0) {
+            playLocalInternal(local, track, generation)
+            return
+        }
+
         scope.launch(Dispatchers.IO) {
             try {
                 val candidates = app.chordless.music.data.Streams.resolveCandidates(track.id)
                 withContext(Dispatchers.Main) {
+                    if (generation != playGeneration || _current.value?.id != track.id) return@withContext
                     streamCandidates = candidates
                     streamCandidateIndex = 0
                     applyCandidate(candidates[0], track)
@@ -322,11 +334,12 @@ object PlayerManager {
                         PlaybackService.start(it)
                     }
                 }
-                if (sponsorSkip && _current.value?.id == track.id) {
+                if (generation == playGeneration && sponsorSkip && _current.value?.id == track.id) {
                     segments = SponsorBlockRepo.segments(track.id)
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
+                    if (generation != playGeneration) return@withContext
                     _loading.value = false
                     _error.value = "Could not load audio: ${e.message}"
                 }
@@ -354,6 +367,7 @@ object PlayerManager {
      */
     private fun refreshStalledStream() {
         val track = _current.value ?: return
+        val generation = playGeneration
         val position = player.currentPosition
         scope.launch(Dispatchers.IO) {
             try {
@@ -363,6 +377,7 @@ object PlayerManager {
                     force = true,
                 )
                 withContext(Dispatchers.Main) {
+                    if (generation != playGeneration || _current.value?.id != track.id) return@withContext
                     streamCandidates = candidates
                     streamCandidateIndex = 0
                     currentFormat = listOf(
@@ -382,6 +397,7 @@ object PlayerManager {
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
+                    if (generation != playGeneration) return@withContext
                     _loading.value = false
                     _error.value = "Stream stalled: ${e.message}"
                 }
@@ -393,16 +409,20 @@ object PlayerManager {
      * A signed media URL can be rejected by YouTube even seconds after it was
      * resolved. Walk to the next candidate instead of giving up.
      */
-    private fun retryWithNextStream(error: PlaybackException) {        val next = streamCandidateIndex + 1
-        if (next < streamCandidates.size) {
+    private fun retryWithNextStream(error: PlaybackException) {
+        val generation = playGeneration
+        val trackAtError = _current.value
+        val next = streamCandidateIndex + 1
+        if (trackAtError != null && next < streamCandidates.size) {
             streamCandidateIndex = next
             _loading.value = true
             _error.value = null
-            val track = _current.value
+            val candidate = streamCandidates[next]
             scope.launch {
                 delay(600)
                 withContext(Dispatchers.Main) {
-                    if (track != null) applyCandidate(streamCandidates[next], track)
+                    if (generation != playGeneration || _current.value?.id != trackAtError.id) return@withContext
+                    applyCandidate(candidate, trackAtError)
                 }
             }
         } else {
@@ -414,6 +434,19 @@ object PlayerManager {
     /** Play a track from the offline (downloaded) library. */
     fun playLocal(file: java.io.File, track: Track) {
         if (!::player.isInitialized) return
+        playLocalInternal(file, track, ++playGeneration)
+    }
+
+    private fun playLocalInternal(file: java.io.File, track: Track, generation: Int) {
+        if (generation != playGeneration) return
+        // Keep next/prev consistent: only reset the queue when the track is
+        // not already part of it.
+        if (_queue.value.none { it.id == track.id }) {
+            _queue.value = listOf(track)
+            _index.value = 0
+        } else {
+            _index.value = _queue.value.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        }
         _current.value = track
         _loading.value = true
         _error.value = null

@@ -66,13 +66,20 @@ export async function resolveWithYoutubei(id, quality = 'high') {
     ...(streaming?.adaptive_formats || []),
   ];
   const audio = formats.filter((f) => f.has_audio && !f.has_video);
-  if (!audio.length) throw new Error('youtubei: no audio formats returned');
+  const muxed = formats.filter((f) => f.has_audio && f.has_video);
+  if (!audio.length && !muxed.length) throw new Error('youtubei: no audio formats returned');
 
   const byBitrate = [...audio].sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-  const ordered = q === 'low'
-    ? [...byBitrate].reverse()
-    : (q === 'medium' ? byBitrate : byBitrate);
-  for (const fmt of ordered) {
+  const orderedAudio = q === 'low' ? [...byBitrate].reverse() : byBitrate;
+  for (const fmt of orderedAudio) {
+    const url = await urlFromFormat(yt, fmt);
+    if (url) return { ext: extFor(fmt.mime_type), url, client: 'youtubei' };
+  }
+
+  // Muxed renditions sometimes carry a plain URL when audio-only formats are
+  // ciphered/PO-gated — the smallest one is enough (we only need its audio).
+  const smallestMuxed = [...muxed].sort((a, b) => (a.content_length || Infinity) - (b.content_length || Infinity));
+  for (const fmt of smallestMuxed) {
     const url = await urlFromFormat(yt, fmt);
     if (url) return { ext: extFor(fmt.mime_type), url, client: 'youtubei' };
   }

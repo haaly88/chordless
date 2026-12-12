@@ -11,8 +11,9 @@
  * If port 3001 is already held by an orphaned server process, a healthy
  * existing server is reused; otherwise the next free port is tried.
  */
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, shell } = require('electron');
-const { spawn } = require('node:child_process');
+const { app, BrowserWindow, dialog, ipcMain, Tray, Menu, nativeImage, shell } = require('electron');
+const { spawn, spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
@@ -66,7 +67,7 @@ function clearHelperQuarantine() {
   const helper = path.join(APP_ROOT, 'yt-dlp', 'yt-dlp_macos');
   if (!fs.existsSync(helper)) return;
   try {
-    spawn('xattr', ['-dr', 'com.apple.quarantine', helper], { windowsHide: true });
+    spawnSync('xattr', ['-dr', 'com.apple.quarantine', helper], { windowsHide: true, timeout: 5000 });
   } catch { /* best effort */ }
 }
 
@@ -88,8 +89,19 @@ function logServer(msg) {
 function checkHealth(port) {
   return new Promise((resolve) => {
     const req = http.get(`http://${HOST}:${port}/api/health`, (res) => {
-      res.resume();
-      resolve(res.statusCode === 200);
+      let body = '';
+      res.setEncoding('utf8');
+      res.on('data', (chunk) => { if (body.length < 4096) body += chunk; });
+      res.on('end', () => {
+        if (res.statusCode !== 200) return resolve(false);
+        try {
+          // Only reuse a server that is actually Chordless — any other app
+          // returning 200 on this port must not be adopted.
+          resolve(JSON.parse(body).app === 'Chordless');
+        } catch {
+          resolve(false);
+        }
+      });
     });
     req.on('error', () => resolve(false));
     req.setTimeout(1500, () => {
@@ -121,8 +133,11 @@ function spawnServer(port, lan = false) {
           NODE_ENV: 'production',
           PORT: String(port),
           HOST: lan ? '0.0.0.0' : HOST,
-          // LAN mode is always protected by a password.
-          ...(creds ? { CHORDLESS_USER: creds.user, CHORDLESS_PASS: creds.pass } : {}),
+          CHORDLESS_LAN: lan ? '1' : '0',
+          // LAN mode is always protected by a password; a plain local launch
+          // explicitly clears any inherited credentials.
+          CHORDLESS_USER: creds ? creds.user : '',
+          CHORDLESS_PASS: creds ? creds.pass : '',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
         windowsHide: true,
@@ -178,6 +193,13 @@ async function startServer() {
         logServer(`LAN url: ${lanUrl} (user ${creds.user})`);
         console.log(`[desktop] LAN url: ${lanUrl}`);
         console.log(`[desktop] LAN login: ${creds.user} / ${creds.pass}`);
+        void dialog.showMessageBox({
+          type: 'info',
+          title: 'Chordless LAN mode',
+          message: `Open on a phone on the same Wi-Fi:\n${lanUrl}`,
+          detail: `Username: ${creds.user}\nPassword: ${creds.pass}\n\nAnyone with this password can use the app. Do not use LAN mode on public or office Wi-Fi.`,
+          buttons: ['OK'],
+        }).catch(() => {});
       }
       return true;
     }
@@ -198,12 +220,34 @@ async function startServer() {
 let lanCreds = null;
 function lanCredentials() {
   if (lanCreds) return lanCreds;
-  const user = String(process.env.CHORDLESS_USER || 'chordless');
-  let pass = String(process.env.CHORDLESS_PASS || '');
+  const envUser = String(process.env.CHORDLESS_USER || '').trim();
+  const envPass = String(process.env.CHORDLESS_PASS || '');
+
+  // Reuse the persisted credentials so a restarted app (or an orphaned
+  // server from a previous launch) keeps accepting the same login.
+  let saved = null;
+  try {
+    const raw = fs.readFileSync(path.join(app.getPath('userData'), 'lan-credentials.json'), 'utf8');
+    saved = JSON.parse(raw);
+  } catch { /* first LAN run */ }
+
+  const user = envUser || String(saved?.user || 'chordless');
+  let pass = envPass || String(saved?.pass || '');
   if (!pass) {
-    pass = require('node:crypto').randomBytes(9).toString('base64url');
+    pass = crypto.randomBytes(9).toString('base64url');
     console.log(`[desktop] LAN mode generated password: ${user} / ${pass}`);
     logServer(`LAN mode generated password for user "${user}"`);
+  }
+  if (!envPass) {
+    try {
+      const dir = app.getPath('userData');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, 'lan-credentials.json'),
+        JSON.stringify({ user, pass }),
+        { mode: 0o600 },
+      );
+    } catch { /* persistence is best effort */ }
   }
   lanCreds = { user, pass };
   return lanCreds;

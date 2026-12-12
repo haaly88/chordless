@@ -34,11 +34,16 @@ export function ytDlpCommand() {
     try {
       if (fs.existsSync(candidate)) {
         if (process.platform !== 'win32') ensureExecutable(candidate);
-        return { cmd: candidate, prefix: cookieArgs() };
+        return { cmd: candidate, prefix: cookieArgs(), bundled: true };
       }
     } catch { /* fall through */ }
   }
-  return { cmd: process.platform === 'win32' ? 'python' : 'python3', prefix: [...cookieArgs(), '-m', 'yt_dlp'] };
+  return {
+    cmd: process.platform === 'win32' ? 'python' : 'python3',
+    // python needs `-m yt_dlp` before yt-dlp's own options.
+    prefix: ['-m', 'yt_dlp', ...cookieArgs()],
+    bundled: false,
+  };
 }
 
 /**
@@ -61,6 +66,5 @@ function cookieArgs() {
   return [];
 }
 export function hasBundledYtDlp() {
-  const { cmd, prefix } = ytDlpCommand();
-  return prefix.length === 0;
+  return ytDlpCommand().bundled === true;
 }

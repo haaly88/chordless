@@ -120,7 +120,7 @@ fun HomeScreen(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 210.dp),
+            contentPadding = PaddingValues(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             // ---------- Masthead ----------
@@ -253,25 +253,15 @@ fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = Chordless.gutter),
                     ) {
                         items(playlists) { card ->
-                            Column(modifier = Modifier.width(150.dp)) {
-                                BigCoverTile(
-                                    title = card.title,
-                                    subtitle = card.author.ifBlank { card.views },
-                                    image = card.thumbnail,
-                                    onClick = { onOpenPlaylist(card) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(150.dp),
-                                )
-                                Spacer(Modifier.height(8.dp))
-                                Text(
-                                    card.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.W700,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                )
-                            }
+                            BigCoverTile(
+                                title = card.title,
+                                subtitle = card.author.ifBlank { card.views },
+                                image = card.thumbnail,
+                                onClick = { onOpenPlaylist(card) },
+                                modifier = Modifier
+                                    .width(150.dp)
+                                    .height(150.dp),
+                            )
                         }
                     }
                     Spacer(Modifier.height(20.dp))
@@ -412,36 +402,16 @@ private data class QuickTile(
     val action: () -> Unit,
 )
 
-/** Shelf card — cover with title overlay. */
+/** Shelf card — cover with the title/artist overlaid on a scrim at the bottom. */
 @Composable
 private fun ShelfCard(track: Track, onClick: () -> Unit) {
-    Column(
+    BigCoverTile(
+        title = track.title,
+        subtitle = track.artist,
+        image = track.thumbnail,
+        onClick = onClick,
         modifier = Modifier
             .width(150.dp)
-            .clickable(onClick = onClick),
-    ) {
-        BigCoverTile(
-            title = track.title,
-            subtitle = track.artist,
-            image = track.thumbnail,
-            onClick = onClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(150.dp),
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            track.title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.W700,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-        )
-        Text(
-            track.artist,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
-    }
+            .height(150.dp),
+    )
 }

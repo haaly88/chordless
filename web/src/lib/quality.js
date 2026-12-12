@@ -3,6 +3,20 @@
  * The store combines these with the user's manual quality setting.
  */
 
+/** Normalize a user-configured backend URL. Returns '' for anything unsafe/invalid. */
+export function cleanServerUrl(raw) {
+  const value = String(raw || '').trim().replace(/\/+$/, '');
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    if (url.username || url.password) return '';
+    return url.origin + url.pathname.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
 /** Stream URL for a video id, honoring the user's YouTube client & audio quality. */
 export function streamSrc(id, qualityOverride) {
   let client = 'auto';
@@ -12,7 +26,7 @@ export function streamSrc(id, qualityOverride) {
     const s = JSON.parse(localStorage.getItem('cl:settings') || '{}');
     client = s.ytClient || 'auto';
     quality = s.ytQuality || 'high';
-    base = String(s.serverUrl || '').trim().replace(/\/+$/, '');
+    base = cleanServerUrl(s.serverUrl);
   } catch { /* keep defaults */ }
   if (qualityOverride && ['high', 'medium', 'low'].includes(qualityOverride)) quality = qualityOverride;
   const params = new URLSearchParams();

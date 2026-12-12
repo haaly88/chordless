@@ -10,6 +10,7 @@
  * everything goes through this local proxy, mirroring how YouTube streams work.
  */
 import { createCache } from './cache.js';
+import { safeFetchJson, validatePublicUrl } from './httpSafe.js';
 
 const manifestCache = createCache({ max: 50, ttlMs: 10 * 60 * 1000 });
 const searchCache = createCache({ max: 200, ttlMs: 10 * 60 * 1000 });
@@ -20,30 +21,10 @@ export function normalizeBase(raw) {
   const input = String(raw || '').trim();
   if (!input) return null;
   let url;
-  try { url = new URL(input); } catch { return null; }
-  if (!/^https?:$/.test(url.protocol)) return null;
-  if (isBlockedHost(url.hostname)) return null;
+  try { url = validatePublicUrl(input); } catch { return null; }
   // allow either "…/a" or "…/a/manifest.json" — both mean the same base
   const path = url.pathname.replace(/\/+$/, '').replace(/\/manifest\.json$/i, '');
   return url.origin + path;
-}
-
-/** Block loopback / link-local / private hosts to prevent SSRF from the proxy. */
-function isBlockedHost(hostname) {
-  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
-  if (!h) return true;
-  if (h === 'localhost' || h.endsWith('.local') || h === '::1') return true;
-  const ip = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ip) {
-    const a = Number(ip[1]), b = Number(ip[2]);
-    if (a === 10 || a === 127 || a === 0) return true; // private + loopback
-    if (a === 172 && b >= 16 && b <= 31) return true; // private
-    if (a === 192 && b === 168) return true; // private
-    if (a === 169 && b === 254) return true; // link-local + cloud metadata
-    if (a >= 224) return true; // multicast / reserved
-  }
-  if (/^(fc|fd|fe8|fe9|fea|feb)/i.test(h)) return true; // IPv6 unique-local/link-local
-  return false;
 }
 
 function scoreName(a, b) { return (a || '').trim().toLowerCase().includes((b || '').trim().toLowerCase()) ? 1 : 0; }
@@ -55,15 +36,17 @@ export async function getManifest(rawBase) {
   const cached = manifestCache.get(cacheKey);
   if (cached) return cached;
 
-  let res;
+  let json;
   try {
-    res = await fetch(`${base}/manifest.json`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+    const res = await safeFetchJson(`${base}/manifest.json`, {
+      headers: { 'User-Agent': UA },
+      timeoutMs: 15000,
+    });
+    if (!res.ok) return null;
+    json = res.json;
   } catch {
     return null;
   }
-  if (!res.ok) return null;
-  let json;
-  try { json = await res.json(); } catch { return null; }
   if (!json || typeof json !== 'object') return null;
   const id = String(json.id || '').trim();
   const name = String(json.name || '').trim();
@@ -89,16 +72,20 @@ export async function searchAddon(rawBase, rawQuality, query, limit = 25) {
   const cached = searchCache.get(cacheKey);
   if (cached) return cached;
 
-  let res;
+  let json;
   try {
     const url = `${base}/search?${new URLSearchParams({ q, quality })}`;
-    res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(45000) });
+    const res = await safeFetchJson(url, {
+      headers: { 'User-Agent': UA },
+      timeoutMs: 45000,
+      maxBytes: 4 * 1024 * 1024,
+    });
+    if (!res.ok) return { found: false, tracks: [] };
+    json = res.json;
   } catch {
     return { found: false, tracks: [] };
   }
-  if (!res.ok) return { found: false, tracks: [] };
-  let json;
-  try { json = await res.json(); } catch { return { found: false, tracks: [] }; }
+  if (!json) return { found: false, tracks: [] };
   const rawTracks = Array.isArray(json?.tracks) ? json.tracks : [];
   const seen = new Set();
   const tracks = [];
@@ -136,24 +123,25 @@ export async function resolveAddonStream(rawBase, rawQuality, id) {
   const cacheKey = `stream:${base}:${quality}:${id}`;
   const cached = streamCache.get(cacheKey);
   if (cached) return cached;
-  let res;
+  let json;
   try {
     // prefer=progressive forces unified/Tidal addons to return direct FLAC
     // instead of a DASH MPD manifest that <audio> cannot play in browsers.
     // Qobuz/Deezer addons ignore unknown params, so this is safe for them.
     const params = new URLSearchParams({ quality, prefer: 'progressive' });
-    res = await fetch(`${base}/stream/${encodeURIComponent(id)}?${params}`, {
+    const res = await safeFetchJson(`${base}/stream/${encodeURIComponent(id)}?${params}`, {
       headers: { 'User-Agent': UA },
-      signal: AbortSignal.timeout(60000),
+      timeoutMs: 60000,
+      maxBytes: 1024 * 1024,
     });
+    if (!res.ok) return null;
+    json = res.json;
   } catch {
     return null;
   }
-  if (!res.ok) return null;
-  let json;
-  try { json = await res.json(); } catch { return null; }
+  if (!json) return null;
   const url = String(json?.url || '').trim();
-  if (!/^https?:\/\//i.test(url)) return null;
+  try { validatePublicUrl(url); } catch { return null; }
   // DASH MPD manifests are not playable via <audio> — treat as unplayable
   // so the UI can offer the YouTube fallback instead of a broken stream.
   const manifestKind = String(json?.manifest || '').toLowerCase();
