@@ -86,7 +86,7 @@ function logServer(msg) {
   } catch { /* ignore */ }
 }
 
-function checkHealth(port) {
+function checkHealth(port, expectLan) {
   return new Promise((resolve) => {
     const req = http.get(`http://${HOST}:${port}/api/health`, (res) => {
       let body = '';
@@ -96,8 +96,15 @@ function checkHealth(port) {
         if (res.statusCode !== 200) return resolve(false);
         try {
           // Only reuse a server that is actually Chordless — any other app
-          // returning 200 on this port must not be adopted.
-          resolve(JSON.parse(body).app === 'Chordless');
+          // returning 200 on this port must not be adopted. When the caller
+          // knows the expected mode, an orphan in the other mode must also
+          // be rejected: reusing a LAN-exposed orphan from a local launch
+          // would keep the app on the network, and reusing a loopback-only
+          // orphan in LAN mode would make phones unable to connect.
+          const doc = JSON.parse(body);
+          if (doc.app !== 'Chordless') return resolve(false);
+          if (typeof expectLan === 'boolean' && doc.lan !== expectLan) return resolve(false);
+          resolve(true);
         } catch {
           resolve(false);
         }
@@ -111,10 +118,10 @@ function checkHealth(port) {
   });
 }
 
-async function waitHealth(port, timeoutMs) {
+async function waitHealth(port, timeoutMs, expectLan) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (await checkHealth(port)) return true;
+    if (await checkHealth(port, expectLan)) return true;
     await new Promise((r) => setTimeout(r, 300));
   }
   return false;
@@ -163,16 +170,33 @@ function spawnServer(port, lan = false) {
   });
 }
 
+function showLanDialog(port) {
+  const lanUrl = `http://${lanAddress()}:${port}`;
+  const creds = lanCredentials();
+  logServer(`LAN url: ${lanUrl} (user ${creds.user})`);
+  console.log(`[desktop] LAN url: ${lanUrl}`);
+  console.log(`[desktop] LAN login: ${creds.user} / ${creds.pass}`);
+  void dialog.showMessageBox({
+    type: 'info',
+    title: 'Chordless LAN mode',
+    message: `Open on a phone on the same Wi-Fi:\n${lanUrl}`,
+    detail: `Username: ${creds.user}\nPassword: ${creds.pass}\n\nAnyone with this password can use the app. Do not use LAN mode on public or office Wi-Fi.`,
+    buttons: ['OK'],
+  }).catch(() => {});
+}
+
 async function startServer() {
   // LAN mode: bind 0.0.0.0 so phones on the same Wi-Fi can use the app
   // (their own residential IP is not blocked by YouTube, so streaming and
   // offline downloads work there).
   const lan = String(process.env.CHORDLESS_LAN || '').trim() === '1';
 
-  // 1) Reuse a healthy orphaned server on the default port if one exists.
-  if (await checkHealth(BASE_PORT)) {
+  // 1) Reuse a healthy orphaned server on the default port if one exists
+  // (in the same LAN mode — see checkHealth).
+  if (await checkHealth(BASE_PORT, lan)) {
     logServer('reusing healthy server already on ' + BASE_PORT);
     activePort = BASE_PORT;
+    if (lan) showLanDialog(BASE_PORT);
     return true;
   }
   // 2) Otherwise spawn, trying a few ports in case of a stuck process.
@@ -184,23 +208,10 @@ async function startServer() {
     // Do not wait for the full health timeout when the child dies right away
     // (for example because the port is still held by an old process).
     const died = new Promise((resolve) => proc.once('exit', () => resolve(true)));
-    const healthy = await Promise.race([waitHealth(port, 12000), died.then(() => false)]);
+    const healthy = await Promise.race([waitHealth(port, 12000, lan), died.then(() => false)]);
     if (healthy) {
       activePort = port;
-      if (lan) {
-        const lanUrl = `http://${lanAddress()}:${port}`;
-        const creds = lanCredentials();
-        logServer(`LAN url: ${lanUrl} (user ${creds.user})`);
-        console.log(`[desktop] LAN url: ${lanUrl}`);
-        console.log(`[desktop] LAN login: ${creds.user} / ${creds.pass}`);
-        void dialog.showMessageBox({
-          type: 'info',
-          title: 'Chordless LAN mode',
-          message: `Open on a phone on the same Wi-Fi:\n${lanUrl}`,
-          detail: `Username: ${creds.user}\nPassword: ${creds.pass}\n\nAnyone with this password can use the app. Do not use LAN mode on public or office Wi-Fi.`,
-          buttons: ['OK'],
-        }).catch(() => {});
-      }
+      if (lan) showLanDialog(port);
       return true;
     }
     try { proc.kill(); } catch { /* ignore */ }

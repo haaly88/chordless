@@ -1,0 +1,37 @@
+name: CI (server + web)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  server-and-web:
+    name: Server tests + web build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: |
+          npm ci --fetch-retries=5 --fetch-retry-mintimeout=20000
+          npm ci --prefix web --include=dev --fetch-retries=5 --fetch-retry-mintimeout=20000
+
+      - name: Syntax-check server and desktop entry points
+        run: |
+          node --check server/index.js
+          node --check desktop/main.js
+
+      - name: Run server tests
+        run: npm test
+
+      - name: Build the web UI
+        run: npm run build

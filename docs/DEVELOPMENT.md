@@ -35,7 +35,7 @@ Architecture, internals and deployment details. The public README stays short on
 
 ### Web (`web/src/`)
 
-`store.js` is a zustand store (playback, gapless dual-audio, Web Audio chain, together sync, library). Pure helpers live in `lib/*`. `components/` holds the 22 views. `styles.css` is a single stylesheet.
+`store.js` is a zustand store (playback, gapless dual-audio, Web Audio chain, together sync, library). Pure helpers live in `lib/*`. `components/` holds the 23 views. `styles.css` is a single stylesheet.
 
 ### Desktop (`desktop/`)
 
@@ -74,10 +74,12 @@ Runtimes are not part of the InnerTube responses, so they are fetched from the p
 [ GitHub Pages ]  haaly88.github.io/chordless/  →  redirects to the newest URL
 ```
 
-- Workflow: `.github/workflows/public-server.yml` — runs on a schedule, smoke-tests the tunnel, publishes the URL to `public/current-url.json` and deploys the Pages redirect.
+- Workflow: `.github/workflows/public-server.yml` — **manual only** (`workflow_dispatch`, with a `test_only` mode that smoke-tests without publishing). The scheduled instance was disabled on purpose: quick-tunnel URLs churn and a dead URL was left on the Pages link. Re-enable a schedule only with real hosting.
+- A `concurrency` group guarantees only one public instance runs at a time.
+- The URL is published only when a tunnel URL was actually obtained — a failed tunnel never overwrites a known-good URL with an empty one.
 - The Pages deploy happens inside that same job: commits made with `GITHUB_TOKEN` never trigger other workflows.
 - The keep-alive step restarts the server or the tunnel and re-publishes the URL if it changes.
-- Runs overlap, so there is no downtime.
+- The link is only live while a run is active; when the job ends the tunnel dies. YouTube also answers datacenter IPs with a bot check unless `YTDLP_COOKIES_B64` is configured, so the fast stream path may be unavailable on the public instance (playback falls back to the embedded player).
 
 ### Other hosting options
 
@@ -97,6 +99,8 @@ Runtimes are not part of the InnerTube responses, so they are fetched from the p
 | `HOST` | `127.0.0.1` | bind address — `0.0.0.0` in containers |
 | `NODE_ENV` | unset | `production` for production mode |
 | `CHORDLESS_USER` / `CHORDLESS_PASS` | – | HTTP basic auth in front of the app |
+| `CHORDLESS_LAN` | – | `1` in desktop LAN mode: loopback requests skip auth (the desktop UI itself), everyone else still needs the password |
+| `TRUST_PROXY` | – | `1` behind a trusted reverse proxy (real client IPs for rate limiting) |
 | `YT_DLP_BIN` | – | path to a custom `yt-dlp` binary |
 | `YT_DLP_COOKIES` | – | path to a Netscape `cookies.txt` (see below) |
 | `YT_DLP_COOKIES_FROM_BROWSER` | – | read cookies from a local browser profile (`chrome`, `firefox`, …) |
@@ -150,7 +154,7 @@ server/               Express backend (Node, ESM)
 web/src/
   store.js            zustand store
   App.jsx             shell: views, audio wiring, media session, shortcuts
-  components/         22 components
+  components/         23 components
   lib/                api, storage, quality, sb, shuffle, embed, ai-mix, region, …
   styles.css          single stylesheet
 web/public/           sw.js (PWA cache), manifest.json, icons
@@ -186,8 +190,9 @@ Dockerfile  render.yaml  fly.toml  Procfile
 
 | Workflow | Trigger | Purpose |
 |---|---|---|
-| `public-server.yml` | schedule + manual | serve the app publicly, tunnel, publish the URL |
+| `public-server.yml` | manual only | serve the app publicly, tunnel, publish the URL |
+| `ci.yml` | push to `main` + PRs | server tests, syntax checks, web build |
 | `build-apps.yml` | tags + manual | Windows/macOS installers |
-| `build-android.yml` | push to `main` + tags | Android debug APK |
+| `build-android.yml` | push to `main` + tags | Android unit tests + debug APK |
 | `docker-publish.yml` | push to `main` | production image → GHCR |
 | `pages.yml` | push to `public/` | GitHub Pages site |

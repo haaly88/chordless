@@ -103,7 +103,7 @@ app.use('/api/health', rateLimit(60));
 
 app.get('/api/health', async (_req, res) => {
   const ytDlp = await ytDlpAvailable();
-  res.json({ ok: true, app: 'Chordless', ytDlp, node: process.version, time: Date.now() });
+  res.json({ ok: true, app: 'Chordless', ytDlp, node: process.version, time: Date.now(), lan: LAN_MODE, auth: Boolean(AUTH_USER && AUTH_PASS) });
 });
 
 app.get('/api/search', async (req, res) => {

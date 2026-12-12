@@ -25,6 +25,12 @@ permissions:
   pages: write
   id-token: write
 
+# Only one public instance at a time: a second run would publish its own
+# tunnel URL and immediately fight the first one's redirect.
+concurrency:
+  group: public-chordless-server
+  cancel-in-progress: false
+
 jobs:
   serve:
     name: Serve + tunnel
@@ -133,7 +139,13 @@ jobs:
           tail -25 logs/server.log || true
 
       - name: Publish the current URL
+        if: inputs.test_only != 'true'
         run: |
+          # Never overwrite a known-good URL with an empty one.
+          if [ -z "${TUNNEL_URL:-}" ]; then
+            echo "no tunnel URL — leaving the published URL untouched"
+            exit 0
+          fi
           mkdir -p public
           cat > public/current-url.json <<EOF
           {
@@ -153,7 +165,9 @@ jobs:
       # The commit above uses GITHUB_TOKEN, which never triggers other
       # workflows — so the Pages site is published from this job instead.
       - name: Publish the permanent link (GitHub Pages)
-        if: always()
+        # Only when we actually have a tunnel URL and this is not a test run —
+        # `always()` used to publish an empty URL over a working one.
+        if: env.TUNNEL_URL != '' && inputs.test_only != 'true'
         continue-on-error: true
         env:
           TUNNEL_URL: ${{ env.TUNNEL_URL }}
@@ -168,23 +182,24 @@ jobs:
           EOF
 
       - name: Configure Pages
-        if: always()
+        if: env.TUNNEL_URL != '' && inputs.test_only != 'true'
         continue-on-error: true
         uses: actions/configure-pages@v5
 
       - name: Upload the Pages artifact
-        if: always()
+        if: env.TUNNEL_URL != '' && inputs.test_only != 'true'
         continue-on-error: true
         uses: actions/upload-pages-artifact@v3
         with:
           path: public
 
       - name: Deploy the Pages site
-        if: always()
+        if: env.TUNNEL_URL != '' && inputs.test_only != 'true'
         continue-on-error: true
         uses: actions/deploy-pages@v4
 
       - name: Keep it alive
+        if: inputs.test_only != 'true'
         run: |
           # Stay up for the whole job window; the schedule starts the next one.
           publish() {
