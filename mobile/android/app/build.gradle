@@ -99,7 +99,9 @@ dependencies {
     // ---------- Media3 — complete playback stack ----------
     implementation 'androidx.media3:media3-exoplayer:1.11.1'
     implementation 'androidx.media3:media3-session:1.11.1'
-    implementation 'androidx.media:media:1.7.0'
+    // NOTE: no explicit androidx.media:media — 1.7.0 is an accidentally-stable
+    // alpha whose session compat classes ship under legacy support names.
+    // PlaybackService uses the platform android.media.session APIs instead.
     implementation 'androidx.media3:media3-ui:1.11.1'
     implementation 'androidx.media3:media3-ui-compose:1.11.1'
     implementation 'androidx.media3:media3-ui-compose-material3:1.11.1'
