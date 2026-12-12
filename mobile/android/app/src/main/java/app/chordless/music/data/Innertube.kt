@@ -1,8 +1,11 @@
 package app.chordless.music.data
 
-import androidx.compose.foundation.lazy.items
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -51,12 +54,50 @@ object Innertube {
             }
         }
 
-    suspend fun search(query: String, limit: Int = 30, gl: String = "ID", hl: String = "en"): List<Track> =
-        Parser.search(post("search", JSONObject().put("query", query), gl, hl), limit)
+    /** Runtimes are absent from search/home payloads; the player endpoint has them. */
+    private val durationCache = ConcurrentHashMap<String, Long>()
+
+    suspend fun fetchDuration(videoId: String, gl: String = "ID", hl: String = "en"): Long {
+        if (videoId.isBlank()) return 0L
+        durationCache[videoId]?.let { return it }
+        return try {
+            val doc = post("player", JSONObject().put("videoId", videoId), gl, hl)
+            val seconds = doc.optJSONObject("videoDetails")?.optLong("lengthSeconds", 0L) ?: 0L
+            if (seconds > 0) durationCache[videoId] = seconds
+            seconds
+        } catch (e: Exception) {
+            0L
+        }
+    }
+
+    /** Fill missing runtimes (bounded concurrency) so lists/statistics are correct. */
+    suspend fun enrichDurations(tracks: List<Track>, gl: String = "ID", hl: String = "en", limit: Int = 16): List<Track> {
+        val missing = tracks.filter { it.duration <= 0 && it.id.isNotBlank() }.distinctBy { it.id }.take(limit)
+        if (missing.isEmpty()) return tracks
+        val found = mutableMapOf<String, Long>()
+        coroutineScope {
+            for (batch in missing.chunked(4)) {
+                val results = batch.map { async(Dispatchers.IO) { it.id to fetchDuration(it.id, gl, hl) } }.awaitAll()
+                results.forEach { (id, seconds) -> if (seconds > 0) found[id] = seconds }
+            }
+        }
+        if (found.isEmpty()) return tracks
+        return tracks.map { t ->
+            val seconds = found[t.id] ?: 0L
+            if (seconds > 0 && t.duration <= 0) t.copy(duration = seconds) else t
+        }
+    }
+
+    suspend fun search(query: String, limit: Int = 30, gl: String = "ID", hl: String = "en"): List<Track> {
+        val results = Parser.search(post("search", JSONObject().put("query", query), gl, hl), limit)
+        return enrichDurations(results, gl, hl, limit = minOf(limit, 24))
+    }
 
     suspend fun homeShelves(gl: String = "ID", hl: String = "en"): Pair<List<Shelf>, List<PlaylistCard>> {
         return try {
-            Parser.homeShelves(post("browse", JSONObject().put("browseId", "FEmusic_home"), gl, hl))
+            val (shelves, playlists) = Parser.homeShelves(post("browse", JSONObject().put("browseId", "FEmusic_home"), gl, hl))
+            val enriched = shelves.map { shelf -> Shelf(shelf.title, enrichDurations(shelf.items, gl, hl, limit = 8)) }
+            enriched to playlists
         } catch (e: Exception) {
             val shelves = mutableListOf<Shelf>()
             for ((title, q) in listOf("Trending songs" to "top hits", "Viral right now" to "viral hits")) {

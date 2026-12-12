@@ -86,6 +86,29 @@ fun HomeScreen(
     var favCount by remember { mutableStateOf(0) }
     var histCount by remember { mutableStateOf(0) }
     var selectedChip by remember { mutableStateOf("For you") }
+    var chipTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var chipLoading by remember { mutableStateOf(false) }
+    var chipError by remember { mutableStateOf<String?>(null) }
+
+    // Genre chips actually load a shelf of that genre (instead of only
+    // changing their own highlight).
+    var chipRetry by remember { mutableStateOf(0) }
+    LaunchedEffect(selectedChip, gl, hl, chipRetry) {
+        if (selectedChip == "For you") {
+            chipTracks = emptyList()
+            chipError = null
+            return@LaunchedEffect
+        }
+        chipLoading = true
+        chipError = null
+        chipTracks = try {
+            Innertube.search(selectedChip, 24, gl, hl)
+        } catch (e: Exception) {
+            chipError = e.message
+            emptyList()
+        }
+        chipLoading = false
+    }
 
     LaunchedEffect(gl, hl, retryTick) {
         loading = true
@@ -215,14 +238,45 @@ fun HomeScreen(
                 Spacer(Modifier.height(26.dp))
             }
 
+            // ---------- Selected genre shelf ----------
+            if (selectedChip != "For you") {
+                item {
+                    SectionHeading(
+                        title = selectedChip,
+                        modifier = Modifier.padding(horizontal = Chordless.gutter),
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    when {
+                        chipLoading -> LoadingBox()
+                        chipError != null -> ErrorBox(chipError ?: "Failed to load") { chipRetry++ }
+                        chipTracks.isEmpty() -> Text(
+                            "No tracks found for $selectedChip.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = Chordless.gutter),
+                        )
+                        else -> LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(horizontal = Chordless.gutter),
+                        ) {
+                            items(chipTracks) { track ->
+                                ShelfCard(
+                                    track = track,
+                                    onClick = { onPlay(track, chipTracks) },
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(26.dp))
+                }
+            }
+
             // ---------- Shelves ----------
             shelves.forEach { shelf ->
                 item {
                     SectionHeading(
                         title = shelf.title,
                         modifier = Modifier.padding(horizontal = Chordless.gutter),
-                        action = "See all",
-                        onAction = { },
                     )
                     Spacer(Modifier.height(12.dp))
                     LazyRow(
@@ -279,6 +333,9 @@ private fun HeroCard(
     modifier: Modifier = Modifier,
 ) {
     AccentPanel(modifier = modifier.fillMaxWidth()) {
+        // Shrink the artwork on narrow phones so the title stays readable.
+        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val artSize = if (maxWidth < 400.dp) 92.dp else 118.dp
         Row(
             modifier = Modifier.padding(20.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -329,7 +386,7 @@ private fun HeroCard(
             Box(contentAlignment = Alignment.Center) {
                 Box(
                     modifier = Modifier
-                        .size(132.dp)
+                        .size(artSize + 14.dp)
                         .clip(RoundedCornerShape(30.dp))
                         .background(
                             Brush.radialGradient(
@@ -342,10 +399,11 @@ private fun HeroCard(
                 )
                 Artwork(
                     track?.thumbnail ?: "",
-                    size = 118.dp,
+                    size = artSize,
                     radius = 26.dp,
                 )
             }
+        }
         }
     }
 }

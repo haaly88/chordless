@@ -271,10 +271,18 @@ fun NowPlayingScreen(
             }
 
             if (t != null) {
-                // --- Progress ---
+                // --- Progress (scrub locally, seek once on release so the
+                // position tick does not fight the thumb while dragging) ---
+                var scrubbing by remember(t.id) { mutableStateOf(false) }
+                var scrubValue by remember(t.id) { mutableStateOf(0f) }
                 Slider(
-                    value = position.toFloat().coerceIn(0f, dur.coerceAtLeast(1).toFloat()),
-                    onValueChange = { PlayerManager.seekTo(it.toLong()) },
+                    value = if (scrubbing) scrubValue
+                    else position.toFloat().coerceIn(0f, dur.coerceAtLeast(1).toFloat()),
+                    onValueChange = { scrubbing = true; scrubValue = it },
+                    onValueChangeFinished = {
+                        PlayerManager.seekTo(scrubValue.toLong())
+                        scrubbing = false
+                    },
                     valueRange = 0f..dur.coerceAtLeast(1).toFloat(),
                     colors = SliderDefaults.colors(
                         activeTrackColor = MaterialTheme.colorScheme.primary,
@@ -487,10 +495,7 @@ fun NowPlayingScreen(
 private fun formatSpeed(v: Float): String =
     if (v == v.toInt().toFloat()) "${v.toInt()}x" else "${v}x"
 
-private fun fmtMs(ms: Long): String {
-    val s = (ms / 1000).toInt().coerceAtLeast(0)
-    return "%d:%02d".format(s / 60, s % 60)
-}
+// fmtMs/fmtDur come from Components.kt (same package).
 
 /**
  * Immersive backdrop for the Now Playing screen: a bundled gradient artwork

@@ -79,8 +79,8 @@ fun EqScreen() {
                     scope.launch { save() }
                 })
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                presets.forEach { (name, g) ->
+            androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.lazy.items(presets.entries.toList()) { (name, g) ->
                     FilterChip(
                         selected = preset == name,
                         onClick = {
@@ -92,11 +92,15 @@ fun EqScreen() {
                     )
                 }
             }
-            bands(gains, bandNames) { i, v ->
-                gains = gains.toMutableList().apply { this[i] = v }
-                preset = "Custom"
-                scope.launch { save() }
-            }
+            bands(
+                gains = gains,
+                names = bandNames,
+                onChange = { i, v ->
+                    gains = gains.toMutableList().apply { this[i] = v }
+                    preset = "Custom"
+                },
+                onFinished = { scope.launch { save() } },
+            )
         }
     }
 }
@@ -106,6 +110,7 @@ private fun bands(
     gains: List<Float>,
     names: List<String>,
     onChange: (Int, Float) -> Unit,
+    onFinished: () -> Unit = {},
 ) {
     gains.forEachIndexed { i, g ->
         Column(modifier = Modifier.padding(vertical = 10.dp)) {
@@ -123,6 +128,7 @@ private fun bands(
             Slider(
                 value = g,
                 onValueChange = { onChange(i, it) },
+                onValueChangeFinished = onFinished,
                 valueRange = -12f..12f,
                 colors = SliderDefaults.colors(
                     activeTrackColor = MaterialTheme.colorScheme.primary,

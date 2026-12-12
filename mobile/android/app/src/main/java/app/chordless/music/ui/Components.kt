@@ -149,33 +149,16 @@ fun CoverCard(
     onClick: () -> Unit,
     size: Dp = 210.dp,
 ) {
-    Column(modifier = Modifier.width(size).clickable(onClick = onClick)) {
-        BigCoverTile(
-            title = title,
-            subtitle = subtitle,
-            image = image,
-            onClick = onClick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(size),
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            title,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            fontWeight = FontWeight.SemiBold,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
+    // Title/subtitle are overlaid on the cover scrim — no duplicate text below.
+    BigCoverTile(
+        title = title,
+        subtitle = subtitle,
+        image = image,
+        onClick = onClick,
+        modifier = Modifier
+            .width(size)
+            .height(size),
+    )
 }
 
 private fun Modifier.paddingTop() = this.then(padding(top = 10.dp))
@@ -187,6 +170,7 @@ fun MarqueeText(
     style: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.bodyLarge,
     color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
     modifier: Modifier = Modifier,
+    textAlign: TextAlign = TextAlign.Start,
 ) {
     // Reset the measurement whenever the text (i.e. the track) changes.
     var needsScroll by remember(text) { mutableStateOf(false) }
@@ -205,6 +189,8 @@ fun MarqueeText(
                 color = color,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = textAlign,
+                modifier = Modifier.fillMaxWidth(),
                 onTextLayout = {
                     textW = it.size.width
                     needsScroll = textW > viewportW && viewportW > 0
@@ -241,6 +227,7 @@ fun TrackRow(
     onToggleFavorite: (() -> Unit)? = null,
     isCurrent: Boolean = false,
     onLongClick: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
 ) {
     val chip = kindChip(track.kind)
     Row(
@@ -299,7 +286,17 @@ fun TrackRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (onToggleFavorite != null) {
+        if (onRemove != null) {
+            // Explicit remove affordance (e.g. removing from a playlist) —
+            // never reuse the heart icon for a destructive action.
+            IconButton(onClick = onRemove) {
+                Icon(
+                    androidx.compose.material.icons.filled.Close,
+                    contentDescription = "Remove",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        } else if (onToggleFavorite != null) {
             IconButton(onClick = onToggleFavorite) {
                 Icon(
                     if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
@@ -377,7 +374,8 @@ fun EmptyState(title: String, subtitle: String? = null) {
 
 fun fmtDur(sec: Long): String {
     val s = sec.coerceAtLeast(0)
-    return "%d:%02d".format(s / 60, s % 60)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s % 3600) / 60, s % 60)
+    else "%d:%02d".format(s / 60, s % 60)
 }
 
 fun fmtMs(ms: Long): String {

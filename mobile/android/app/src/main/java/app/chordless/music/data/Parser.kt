@@ -1,6 +1,5 @@
 package app.chordless.music.data
 
-import androidx.compose.foundation.lazy.items
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -48,6 +47,15 @@ object Parser {
         val (h, mm, ss) = m.destructured
         return if (h.isNotEmpty()) h.toLong() * 3600 + mm.toLong() * 60 + ss.toLong()
         else mm.toLong() * 60 + ss.toLong()
+    }
+
+    /** Duration from subtitle parts — takes the last time-like segment ("… • 3:31"). */
+    private fun durationFromParts(parts: List<String>): Long {
+        for (part in parts.asReversed()) {
+            val value = parseDurationText(part)
+            if (value > 0) return value
+        }
+        return 0L
     }
 
     private fun classify(subtitle: String): String {
@@ -130,13 +138,15 @@ object Parser {
             fixed.append(runsText(fixedCols.optJSONObject(i)?.optJSONObject("musicResponsiveListItemFixedColumnRenderer")?.optJSONObject("text")?.optJSONArray("runs"))).append(' ')
         }
 
+        val fixedDuration = parseDurationText(fixed.toString())
         return Track(
             id = videoId,
             title = cols.getOrNull(0) ?: "Unknown title",
             artist = artistFromSubtitle(subtitle),
             album = albumFromExtraColumn(cols),
             kind = kind,
-            duration = parseDurationText(fixed.toString()),
+            duration = if (fixedDuration > 0) fixedDuration
+            else durationFromParts(subtitle.split('•').map { it.trim() }),
             thumbnail = bestThumb(r.optJSONObject("thumbnail")?.optJSONObject("musicThumbnailRenderer")?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")),
         )
     }
@@ -152,6 +162,7 @@ object Parser {
             title = runsText(r.optJSONObject("title")?.optJSONArray("runs")) ?: "Unknown title",
             artist = artistFromSubtitle(subtitle),
             kind = kind,
+            duration = durationFromParts(subtitle.split('•').map { it.trim() }),
             thumbnail = bestThumb(
                 r.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
                     ?: r.optJSONObject("thumbnail")?.optJSONObject("musicThumbnailRenderer")?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")

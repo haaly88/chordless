@@ -48,7 +48,7 @@ fun DownloadsScreen() {
 
     LaunchedEffect(Unit) {
         val dir = File(ctx.filesDir, "downloads")
-        files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".meta") }?.sortedByDescending { it.lastModified() }
+        files = dir.listFiles()?.filter { it.isFile && !it.name.endsWith(".meta") && !it.name.contains(".part-") }?.sortedByDescending { it.lastModified() }
             ?: emptyList()
     }
 
@@ -145,12 +145,14 @@ fun DownloadsScreen() {
                                 fontWeight = FontWeight.W700,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
                             Text(
                                 "${track?.artist ?: "Unknown artist"} · ${file.length() / 1024 / 1024} MB",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
                         }
                         IconButton(onClick = {

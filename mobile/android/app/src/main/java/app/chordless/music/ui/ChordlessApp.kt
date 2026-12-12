@@ -55,7 +55,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.foundation.layout.onSizeChanged
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.composable
@@ -142,15 +144,26 @@ fun ChordlessApp() {
     // screen can be covered by the bottom bars — screens no longer need
     // magic 210.dp bottom paddings.
     var bottomBarHeight by remember { mutableStateOf(96.dp) }
+    // Animate the inset so content glides when the mini-player appears/disappears
+    // instead of jumping abruptly.
+    val animatedBottomBarHeight by androidx.compose.animation.core.animateDpAsState(
+        targetValue = bottomBarHeight,
+        animationSpec = androidx.compose.animation.core.tween(durationMillis = 260),
+        label = "bottomBarInset",
+    )
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
         NavHost(
             navController = nav,
             startDestination = ROUTE_HOME,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = statusTop, bottom = bottomBarHeight)
+                .padding(top = statusTop, bottom = animatedBottomBarHeight)
                 .hazeSource(hazeState),
         ) {
             composable(ROUTE_HOME) {
@@ -243,7 +256,7 @@ fun ChordlessApp() {
                     positionMs = position,
                     onOpen = {
                         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        nav.navigate(ROUTE_NOW_PLAYING)
+                        nav.navigate(ROUTE_NOW_PLAYING) { launchSingleTop = true }
                     },
                     modifier = Modifier.hazeEffect(hazeState) {
                         blurRadius = HazeDefaults.blurRadius
@@ -273,7 +286,7 @@ fun ChordlessApp() {
             hostState = snackbar,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = bottomBarHeight + 12.dp),
+                .padding(bottom = animatedBottomBarHeight + 12.dp),
         )
     }
 
@@ -350,8 +363,8 @@ private fun TrackActionSheet(
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState()) {
         Column(modifier = Modifier.padding(24.dp)) {
-            Text(track.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1)
-            Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(track.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(track.artist, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Spacer(Modifier.height(20.dp))
             ActionRow("Play next", onPlayNext)
             ActionRow("Add to queue", onAddToQueue)

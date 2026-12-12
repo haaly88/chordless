@@ -124,7 +124,7 @@ fun SettingsScreen(onOpenEq: () -> Unit) {
                         onValueChange = {
                             val next = it.uppercase().take(2)
                             gl = next
-                            scope.launch { Prefs.setGl(ctx, next) }
+                            if (next.length == 2) scope.launch { Prefs.setGl(ctx, next) }
                         },
                         label = { Text("GL") },
                         modifier = Modifier.weight(1f),
@@ -135,7 +135,7 @@ fun SettingsScreen(onOpenEq: () -> Unit) {
                         onValueChange = {
                             val next = it.lowercase().take(2)
                             hl = next
-                            scope.launch { Prefs.setHl(ctx, next) }
+                            if (next.length == 2) scope.launch { Prefs.setHl(ctx, next) }
                         },
                         label = { Text("HL") },
                         modifier = Modifier.weight(1f),
@@ -145,12 +145,18 @@ fun SettingsScreen(onOpenEq: () -> Unit) {
             }
 
             SectionLabel("Appearance")
-            SettingRow(
+            SettingActionRow(
                 title = "Theme",
                 subtitle = "Dark — always on (matches the desktop app)",
-            ) {
-                // Theme is fixed to dark; nothing to choose.
-            }
+                action = {
+                    Text(
+                        "Dark",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                },
+            )
             SettingRow("Accent") {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Accents.forEach { (id, color) ->

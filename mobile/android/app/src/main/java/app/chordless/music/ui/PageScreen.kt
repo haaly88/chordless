@@ -91,7 +91,7 @@ fun PageScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
-                    Artwork(p.thumbnail, size = 150.dp, radius = 24.dp)
+                    Artwork(p.thumbnail, size = 122.dp, radius = 24.dp)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             kind.replaceFirstChar { it.uppercase() },

@@ -6,6 +6,7 @@ import android.Manifest
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -107,24 +109,7 @@ fun SearchScreen(
     }
 
     AuroraBackground {
-        Scaffold(
-            containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0f),
-            floatingActionButton = {
-                FloatingActionButton(
-                    onClick = {
-                        if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                            launchVoiceSearch(micLauncher)
-                        } else {
-                            audioPermission.launch(Manifest.permission.RECORD_AUDIO)
-                        }
-                    },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                ) {
-                    Icon(Icons.Filled.Mic, contentDescription = "Voice search", tint = MaterialTheme.colorScheme.onPrimary)
-                }
-            },
-        ) { padding ->
-            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            Column(modifier = Modifier.fillMaxSize()) {
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -141,9 +126,20 @@ fun SearchScreen(
                     ),
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     trailingIcon = {
-                        if (query.isNotEmpty()) {
-                            IconButton(onClick = { query = "" }) {
-                                Icon(Icons.Filled.Close, contentDescription = "Clear")
+                        Row {
+                            if (query.isNotEmpty()) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Filled.Close, contentDescription = "Clear")
+                                }
+                            }
+                            IconButton(onClick = {
+                                if (ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                                    launchVoiceSearch(micLauncher)
+                                } else {
+                                    audioPermission.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }) {
+                                Icon(Icons.Filled.Mic, contentDescription = "Voice search")
                             }
                         }
                     },
@@ -172,23 +168,29 @@ fun SearchScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 items(recents) { r ->
-                                    androidx.compose.foundation.layout.Box(
+                                    Row(
                                         modifier = Modifier
                                             .clip(androidx.compose.foundation.shape.RoundedCornerShape(percent = 50))
+                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
                                             .clickable { query = r }
-                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                                     ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(r)
+                                        Text(r, maxLines = 1)
+                                        IconButton(
+                                            onClick = {
+                                                scope.launch {
+                                                    LocalStore.removeSearch(ctx, r)
+                                                    recents = LocalStore.searchHistory(ctx)
+                                                }
+                                            },
+                                            modifier = Modifier.size(26.dp),
+                                        ) {
                                             Icon(
                                                 Icons.Filled.Close,
                                                 contentDescription = "Remove",
-                                                modifier = Modifier.clickable {
-                                                    scope.launch {
-                                                        LocalStore.removeSearch(ctx, r)
-                                                        recents = LocalStore.searchHistory(ctx)
-                                                    }
-                                                },
+                                                modifier = Modifier.size(16.dp),
                                             )
                                         }
                                     }
@@ -199,9 +201,11 @@ fun SearchScreen(
                         }
                     }
                     else -> {
-                        LazyColumn(
+                        if (results.isEmpty()) {
+                            EmptyState("No results", "Nothing found for \"$query\". Try different words.")
+                        } else LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 96.dp),
+                            contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = 28.dp),
                         ) {
                             items(results) { track ->
                                 TrackRow(
@@ -220,7 +224,6 @@ fun SearchScreen(
                     }
                 }
             }
-        }
     }
 }
 

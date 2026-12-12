@@ -20,6 +20,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONObject
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.util.Locale
@@ -39,9 +40,12 @@ object Together {
         val address: String = "",
         val port: Int = 0,
         val members: Int = 0,
+        val trackId: String = "",
         val title: String = "",
         val artist: String = "",
         val positionMs: Long = 0,
+        val durationMs: Long = 0,
+        val isPlaying: Boolean = false,
         val error: String? = null,
     )
 
@@ -111,18 +115,47 @@ object Together {
             title = title,
             artist = artist,
         )
-        // Keep the room state fresh for late joiners.
+        // Keep the room state fresh for late joiners and follow the actual
+        // player position, not just the moment a track was published.
         scope.launch {
             while (engine != null) {
                 kotlinx.coroutines.delay(2000)
-                broadcast(payload())
+                publishCurrent()
             }
         }
     }
 
     /** Publish the currently playing track to everyone in the room. */
-    fun publish(title: String, artist: String, positionMs: Long) {
-        _state.value = _state.value.copy(title = title, artist = artist, positionMs = positionMs)
+    fun publish(
+        title: String,
+        artist: String,
+        positionMs: Long,
+        trackId: String = "",
+        durationMs: Long = 0,
+        isPlaying: Boolean = false,
+    ) {
+        _state.value = _state.value.copy(
+            title = title,
+            artist = artist,
+            positionMs = positionMs,
+            trackId = trackId,
+            durationMs = durationMs,
+            isPlaying = isPlaying,
+        )
+        if (engine != null) broadcast(payload())
+    }
+
+    /** Snapshot the local player and publish it (used by the host loop). */
+    fun publishCurrent() {
+        val current = app.chordless.music.player.PlayerManager.current.value
+        _state.value = _state.value.copy(
+            trackId = current?.id.orEmpty(),
+            title = current?.title.orEmpty(),
+            artist = current?.artist.orEmpty(),
+            positionMs = app.chordless.music.player.PlayerManager.positionNow(),
+            durationMs = app.chordless.music.player.PlayerManager.durationMs(),
+            isPlaying = app.chordless.music.player.PlayerManager.isPlaying.value,
+        )
         if (engine != null) broadcast(payload())
     }
 
@@ -165,17 +198,28 @@ object Together {
 
     private fun payload(): String {
         val s = _state.value
-        return "STATE|${s.title}|${s.artist}|${s.positionMs}|${s.members}"
+        return JSONObject()
+            .put("trackId", s.trackId)
+            .put("title", s.title)
+            .put("artist", s.artist)
+            .put("positionMs", s.positionMs)
+            .put("durationMs", s.durationMs)
+            .put("isPlaying", s.isPlaying)
+            .put("members", s.members)
+            .toString()
     }
 
     private fun applyPayload(text: String) {
-        val parts = text.split("|")
-        if (parts.size < 5 || parts[0] != "STATE") return
+        if (!text.trimStart().startsWith("{")) return // legacy pipe format ignored
+        val json = runCatching { JSONObject(text) }.getOrNull() ?: return
         _state.value = _state.value.copy(
-            title = parts[1],
-            artist = parts[2],
-            positionMs = parts[3].toLongOrNull() ?: 0L,
-            members = parts[4].toIntOrNull() ?: 0,
+            trackId = json.optString("trackId"),
+            title = json.optString("title"),
+            artist = json.optString("artist"),
+            positionMs = json.optLong("positionMs", 0L),
+            durationMs = json.optLong("durationMs", 0L),
+            isPlaying = json.optBoolean("isPlaying", false),
+            members = json.optInt("members", 0),
         )
     }
 
@@ -190,7 +234,7 @@ object Together {
 
     private fun randomCode(): String {
         val chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        return (1..6).map { chars[Random.nextInt(chars.length)] }.joinToString("")
+        return (1..8).map { chars[Random.nextInt(chars.length)] }.joinToString("")
     }
 
     /** Best guess at the LAN address other devices can reach. */

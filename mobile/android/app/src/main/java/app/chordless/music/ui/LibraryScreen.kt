@@ -104,11 +104,14 @@ fun LibraryScreen(
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background.copy(alpha = 0f),
             floatingActionButton = {
-                FloatingActionButton(
-                    onClick = { showCreate = true },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = "New playlist", tint = MaterialTheme.colorScheme.onPrimary)
+                // Never float over a playlist/smart-list detail.
+                if (openPlaylist == null && smart == null) {
+                    FloatingActionButton(
+                        onClick = { showCreate = true },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = "New playlist", tint = MaterialTheme.colorScheme.onPrimary)
+                    }
                 }
             },
         ) { padding ->
@@ -223,11 +226,18 @@ fun LibraryScreen(
                             ) {
                                 Artwork(LocalStore.collageUrl(p), size = 56.dp, radius = 14.dp)
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(p.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        p.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    )
                                     Text(
                                         "${p.tracks.size} tracks",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
                                     )
                                 }
                                 IconButton(onClick = { renameTarget = p }) {
@@ -321,12 +331,19 @@ private fun StatsRow(history: Map<String, LocalStore.HistoryEntry>) {
         ).forEach { (label, value) ->
             Column(
                 modifier = Modifier
+                    .weight(1f)
                     .clip(RoundedCornerShape(18.dp))
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
             ) {
-                Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    value,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
     }
@@ -347,7 +364,7 @@ private fun PlaylistDetail(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                Artwork(LocalStore.collageUrl(playlist), size = 152.dp, radius = 24.dp)
+                Artwork(LocalStore.collageUrl(playlist), size = 118.dp, radius = 24.dp)
                 Column(modifier = Modifier.weight(1f)) {
                     Text("PLAYLIST", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                     Text(playlist.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -378,8 +395,7 @@ private fun PlaylistDetail(
                     index = i,
                     onClick = { onPlay(t, playlist.tracks) },
                     onLongClick = { onTrackAction(t) },
-                    isFavorite = false,
-                    onToggleFavorite = { onRemove(t) },
+                    onRemove = { onRemove(t) },
                 )
             }
         }

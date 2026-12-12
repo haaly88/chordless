@@ -41,6 +41,10 @@ jobs:
             echo "sdkmanager not available — relying on the preinstalled SDK"
           fi
 
+      - name: Run Android unit tests
+        run: gradle testDebugUnitTest
+        working-directory: mobile/android
+
       - name: Build debug APK (native, with retries)
         run: |
           gradle --version

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -96,7 +97,8 @@ fun OnboardingScreen(onDone: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 30.dp, vertical = 44.dp),
+                .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.systemBars)
+                .padding(horizontal = 30.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.Bottom,
         ) {
             Text(

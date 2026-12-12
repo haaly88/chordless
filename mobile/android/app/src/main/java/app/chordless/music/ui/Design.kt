@@ -261,6 +261,8 @@ fun StatTile(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.W800,
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 label,

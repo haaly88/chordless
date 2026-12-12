@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.chordless.music.data.Innertube
 import app.chordless.music.player.PlayerManager
 import app.chordless.music.together.Together
 
@@ -48,9 +49,48 @@ fun TogetherScreen() {
 
     // Publish the local playback while hosting.
     val current by PlayerManager.current.collectAsState()
-    androidx.compose.runtime.LaunchedEffect(current?.id, state.hosting) {
-        if (state.hosting && current != null) {
-            Together.publish(current!!.title, current!!.artist, PlayerManager.positionMs.value)
+    val localPlaying by PlayerManager.isPlaying.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(current?.id, localPlaying, state.hosting) {
+        if (state.hosting) Together.publishCurrent()
+    }
+
+    // Guest: actually follow the host — resolve the host's track, play/pause
+    // and correct drift.
+    var lastSeekAt by remember { mutableStateOf(0L) }
+    androidx.compose.runtime.LaunchedEffect(state.joined, state.trackId, state.isPlaying) {
+        if (!state.joined || state.hosting || state.trackId.isBlank()) return@LaunchedEffect
+        val targetId = state.trackId
+        if (current?.id != targetId) {
+            val results = runCatching {
+                Innertube.search("${state.artist} ${state.title}".trim(), 10)
+            }.getOrDefault(emptyList())
+            val match = results.firstOrNull { it.id == targetId }
+                ?: results.firstOrNull { it.kind == "song" || it.kind == "track" || it.kind == "video" }
+            if (match != null) {
+                PlayerManager.play(match, results)
+                if (state.positionMs > 0) PlayerManager.seekTo(state.positionMs)
+                if (!state.isPlaying) {
+                    // play() only starts buffering; pause once it actually plays.
+                    kotlinx.coroutines.delay(900)
+                    if (PlayerManager.current.value?.id == targetId && PlayerManager.isPlaying.value) {
+                        PlayerManager.toggle()
+                    }
+                }
+                lastSeekAt = System.currentTimeMillis()
+            }
+        } else {
+            if (state.isPlaying && !localPlaying) PlayerManager.toggle()
+            if (!state.isPlaying && localPlaying) PlayerManager.toggle()
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(state.joined, state.trackId, state.positionMs) {
+        if (!state.joined || state.hosting || state.trackId.isBlank()) return@LaunchedEffect
+        if (current?.id != state.trackId) return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        val drift = kotlin.math.abs(PlayerManager.positionNow() - state.positionMs)
+        if (drift > 2000 && now - lastSeekAt > 2500) {
+            lastSeekAt = now
+            PlayerManager.seekTo(state.positionMs)
         }
     }
 
@@ -215,7 +255,7 @@ fun TogetherScreen() {
                             Spacer(Modifier.height(10.dp))
                             OutlinedTextField(
                                 value = code,
-                                onValueChange = { code = it.uppercase().take(6) },
+                                onValueChange = { code = it.uppercase().take(8) },
                                 label = { Text("Room code") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),

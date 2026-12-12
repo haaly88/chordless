@@ -121,6 +121,7 @@ fun NowPlayingHeader(
                 ),
                 color = Color.White,
                 modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
             )
 
             Spacer(Modifier.height(4.dp))

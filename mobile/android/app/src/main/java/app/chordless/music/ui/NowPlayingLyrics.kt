@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -118,10 +119,11 @@ fun NowPlayingLyrics(
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { onToggleKaraoke(!karaoke) }) {
+            androidx.compose.material3.TextButton(onClick = { onToggleKaraoke(!karaoke) }) {
                 Text(
                     "KARAOKE",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
                     color = if (karaoke) MaterialTheme.colorScheme.primary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -156,6 +158,7 @@ fun NowPlayingLyrics(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 90.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     itemsIndexed(lines) { index, (timeMs, text) ->
@@ -205,8 +208,10 @@ fun NowPlayingLyrics(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = 170.dp)
                     .clip(RoundedCornerShape(16.dp))
                     .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.35f))
+                    .verticalScroll(rememberScrollState())
                     .padding(12.dp),
             ) {
                 Text(

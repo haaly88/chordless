@@ -177,6 +177,9 @@ object PlayerManager {
                     _error.value = null
                     itemStartedAt = android.os.SystemClock.elapsedRealtime()
                     attachFx()
+                    // Refresh the media session/notification now that the real
+                    // duration is known.
+                    ctx?.let { PlaybackService.start(it) }
                 } else if (state == Player.STATE_BUFFERING) {
                     _loading.value = true
                 } else if (state == Player.STATE_ENDED) {

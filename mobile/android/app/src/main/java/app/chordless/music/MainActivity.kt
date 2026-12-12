@@ -61,7 +61,11 @@ class MainActivity : ComponentActivity() {
                         fontScale = base.fontScale,
                     )
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(androidx.compose.material3.MaterialTheme.colorScheme.background),
+                    ) {
                         when (onboarded) {
                             null -> Unit
                             false -> OnboardingScreen {
