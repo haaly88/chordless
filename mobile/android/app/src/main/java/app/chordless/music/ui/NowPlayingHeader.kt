@@ -1,5 +1,7 @@
 package app.chordless.music.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
@@ -16,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -59,8 +62,19 @@ fun NowPlayingHeader(
         return
     }
 
-    val glow = palette?.dominant ?: MaterialTheme.colorScheme.primary
-    val deep = palette?.dark ?: MaterialTheme.colorScheme.primary
+    val glowTarget = palette?.dominant ?: MaterialTheme.colorScheme.primary
+    val deepTarget = palette?.dark ?: MaterialTheme.colorScheme.primary
+    // Glide between track palettes instead of snapping on track change.
+    val glow by animateColorAsState(
+        targetValue = glowTarget,
+        animationSpec = tween(durationMillis = 750),
+        label = "glowTint",
+    )
+    val deep by animateColorAsState(
+        targetValue = deepTarget,
+        animationSpec = tween(durationMillis = 750),
+        label = "haloTint",
+    )
 
     // Cover art scales with the screen so the controls always fit.
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {

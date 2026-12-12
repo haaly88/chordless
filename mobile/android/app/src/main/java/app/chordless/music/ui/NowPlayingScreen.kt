@@ -1,5 +1,7 @@
 package app.chordless.music.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -520,11 +522,17 @@ private fun NowPlayingBackdrop(
             else -> R.drawable.backdrop_8
         }
     }
+    // Melt between track palettes instead of snapping when the song changes.
+    val backdropTint by animateColorAsState(
+        targetValue = palette?.dominant ?: MaterialTheme.colorScheme.primary,
+        animationSpec = tween(durationMillis = 750),
+        label = "backdropTint",
+    )
     Box(
         modifier = modifier.background(
             Brush.verticalGradient(
                 listOf(
-                    (palette?.dominant ?: MaterialTheme.colorScheme.primary).copy(alpha = 0.45f),
+                    backdropTint.copy(alpha = 0.45f),
                     MaterialTheme.colorScheme.background,
                 )
             )

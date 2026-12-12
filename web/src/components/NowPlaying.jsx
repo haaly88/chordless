@@ -125,6 +125,16 @@ export default function NowPlaying() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [shareOpen, track?.id]);
 
+  // Backdrop crossfade stack: keep the previous artwork layer under the new
+  // one so track changes melt instead of snapping (paired with the
+  // --accent transition in styles.css).
+  const [backdropStack, setBackdropStack] = useState(() => (track?.thumbnail ? [track.thumbnail] : []));
+  useEffect(() => {
+    const thumb = track?.thumbnail;
+    if (!thumb) return;
+    setBackdropStack((prev) => (prev[prev.length - 1] === thumb ? prev : [...prev.slice(-1), thumb]));
+  }, [track?.id, track?.thumbnail]);
+
   if (!track) {
     return (
       <div className="now-playing" role="dialog" aria-label="Now Playing">
@@ -145,7 +155,16 @@ export default function NowPlaying() {
     <div className={`now-playing${isPlaying ? ' is-playing' : ''}`} role="dialog" aria-modal="true" aria-label={`Now playing: ${track.title}`}>
       {/* blurred artwork backdrop with adaptive tint */}
       <div className="np-backdrop" aria-hidden="true">
-        <img src={track.thumbnail} alt="" referrerPolicy="no-referrer" style={{ filter: 'blur(80px) saturate(1.5) brightness(.35)' }} />
+        {backdropStack.map((src, i) => (
+          <img
+            key={src}
+            src={src}
+            alt=""
+            referrerPolicy="no-referrer"
+            className={i === backdropStack.length - 1 && backdropStack.length > 1 ? 'np-backdrop-enter' : undefined}
+            style={{ filter: 'blur(80px) saturate(1.5) brightness(.35)' }}
+          />
+        ))}
         <div className="np-tint" />
         <div className="np-vignette" />
       </div>
@@ -168,7 +187,7 @@ export default function NowPlaying() {
             }}
             onMouseLeave={(e) => { e.currentTarget.style.transform = ''; }}
           >
-            <img className="np-art" src={track.thumbnail} alt={`${track.title} artwork`} referrerPolicy="no-referrer" />
+            <img key={track.id} className="np-art" src={track.thumbnail} alt={`${track.title} artwork`} referrerPolicy="no-referrer" />
             <div className="np-art-overlay" />
             <div className="np-art-sheen" aria-hidden="true" />
           </div>
