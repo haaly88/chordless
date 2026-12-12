@@ -334,7 +334,9 @@ const persistedSettings = {
     return 0.9;
   })(),
   reduceMotion: storedSettings?.reduceMotion === true,
-  reduceBlur: storedSettings?.reduceBlur === true,
+  // Reduce blur is ON by default (cooler GPU, flatter/cleaner surfaces on
+  // web + desktop alike); only an explicit saved `false` turns it off.
+  reduceBlur: storedSettings?.reduceBlur !== false,
   notifyBackground: storedSettings?.notifyBackground === true,
   notifyForeground: storedSettings?.notifyForeground === true,
   closeToTray: storedSettings?.closeToTray !== false,
