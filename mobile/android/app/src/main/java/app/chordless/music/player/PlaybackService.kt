@@ -135,7 +135,7 @@ class PlaybackService : Service() {
         val state = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
         session.setPlaybackState(
             PlaybackState.Builder()
-                .setState(state, PlayerManager.positionNow().coerceAtLeast(0L), PlayerManager.speed.value.toDouble())
+                .setState(state, PlayerManager.positionNow().coerceAtLeast(0L), PlayerManager.speed.value)
                 .setActions(
                     PlaybackState.ACTION_PLAY or
                         PlaybackState.ACTION_PAUSE or

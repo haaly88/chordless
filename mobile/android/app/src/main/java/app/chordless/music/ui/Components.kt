@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.Icons
@@ -291,7 +292,7 @@ fun TrackRow(
             // never reuse the heart icon for a destructive action.
             IconButton(onClick = onRemove) {
                 Icon(
-                    androidx.compose.material.icons.filled.Close,
+                    Icons.Filled.Close,
                     contentDescription = "Remove",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
