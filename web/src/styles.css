@@ -747,11 +747,14 @@ img { user-select: none; -webkit-user-drag: none; }
 /* two-column layout: artwork left, info right */
 .np-body {
   position: relative; z-index: 2;
-  display: flex; align-items: center; gap: 56px;
+  display: flex; gap: 56px;
   width: 100%; height: 100%;
   padding: 48px 60px; box-sizing: border-box;
   overflow-y: auto;
 }
+/* margin-auto (not align-items:center) so tall content scrolls instead of
+   clipping its top on short viewports. */
+.np-body > .np-left, .np-body > .np-right { margin-top: auto; margin-bottom: auto; }
 
 /* LEFT — artwork */
 .np-left {
